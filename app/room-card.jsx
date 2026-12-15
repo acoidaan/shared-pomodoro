@@ -8,6 +8,7 @@ import { hasFirebase } from "../lib/firebaseClient";
 import {
   activeMembersOf,
   forgetRecentRoom,
+  useImportRecentRooms,
   useRecentRooms,
 } from "../lib/roomDirectory";
 import {
@@ -235,7 +236,8 @@ export function RecentRoomsWatcher() {
 // Accesos rápidos en el inicio.
 export function RecentRoomsStrip({ max = 3 }) {
   const rooms = useRecentRooms();
-  const { uid } = useFirebaseUid(rooms.length > 0);
+  const { uid } = useFirebaseUid();
+  useImportRecentRooms(uid);
 
   if (!hasFirebase || rooms.length === 0) return null;
 
