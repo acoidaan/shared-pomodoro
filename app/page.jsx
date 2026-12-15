@@ -147,6 +147,28 @@ export default function TimerPage() {
   // En una sala solo se guardan tus minutos: el reloj sigue para los demás.
   const handleSave = () => saveProgress({ stop: !roomSession });
 
+  // Atajo: barra espaciadora para empezar / pausar.
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      if (event.code !== "Space" || event.repeat) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          ["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(target.tagName))
+      ) {
+        return;
+      }
+      if (!name.trim() || controlsLocked) return;
+      event.preventDefault();
+      if (running) pause();
+      else start();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [name, controlsLocked, running, pause, start]);
+
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState("");
 
@@ -403,6 +425,7 @@ export default function TimerPage() {
               <button
                 className="btn btn-primary btn-start"
                 onClick={start}
+                title="Atajo: barra espaciadora"
                 disabled={!name.trim() || controlsLocked}
               >
                 <PlayIcon />
@@ -414,6 +437,7 @@ export default function TimerPage() {
               <button
                 className="btn btn-primary btn-start"
                 onClick={pause}
+                title="Atajo: barra espaciadora"
                 disabled={controlsLocked}
               >
                 <PauseIcon />

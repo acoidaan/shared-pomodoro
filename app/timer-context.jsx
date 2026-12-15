@@ -32,6 +32,31 @@ export function formatElapsed(totalSeconds) {
 
 export const TIMER_MODES = ["pomodoro", "timer", "stopwatch"];
 
+const TIMER_STATE_KEY = "shared-pomodoro-timer-state";
+// Si se vuelve antes de este margen (una recarga, por ejemplo) el reloj sigue
+// corriendo; si se tarda más, se restaura en pausa donde se dejó para no
+// contar como trabajado el tiempo que la pestaña estuvo cerrada.
+const RESUME_RUNNING_MS = 60 * 1000;
+
+function todayKey(date = new Date()) {
+  return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+}
+
+function readStoredTimerState() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(TIMER_STATE_KEY) || "null");
+    return stored && typeof stored === "object" ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+function clampNumber(value, min, max, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
 // Mínimo trabajado (en segundos) para poder guardar una sesión a medias.
 export const MIN_SAVE_SECONDS = 60;
 
@@ -187,6 +212,9 @@ export function TimerProvider({ children }) {
   const startAtRef = useRef(null); // ancla del cronómetro
   const intervalRef = useRef(null);
   const sharedSyncRef = useRef(false);
+  // Estado leído de localStorage pendiente de aplicar (ver efecto de duración).
+  const pendingRestoreRef = useRef(null);
+  const [timerRestored, setTimerRestored] = useState(false);
   const sessionContextRef = useRef({ roomCode: null });
 
   const totalPlanPomodoros = cycles * CYCLES_BEFORE_LONG_BREAK;
@@ -287,15 +315,184 @@ export function TimerProvider({ children }) {
     [mode, timerMin, workMin, breakMin, longBreakMin],
   );
 
+  // Restaurar el reloj guardado en este navegador (recargas, cierres...).
+  // Primero se aplican ajustes y fase; el tiempo se aplica después, en el
+  // efecto de duración, para que este no lo pise con la duración por defecto.
+  useEffect(() => {
+    const stored = readStoredTimerState();
+    if (stored) {
+      const storedMode = TIMER_MODES.includes(stored.mode)
+        ? stored.mode
+        : "pomodoro";
+      setMode(storedMode);
+      setWorkMin(clampNumber(stored.workMin, 1, 180, 25));
+      setBreakMin(clampNumber(stored.breakMin, 1, 180, 5));
+      setLongBreakMin(clampNumber(stored.longBreakMin, 1, 180, 15));
+      setTimerMin(clampNumber(stored.timerMin, 1, 180, 30));
+      setCycles(clampNumber(stored.cycles, 1, 8, 1));
+      setPhase(
+        ["work", "break", "longBreak"].includes(stored.phase)
+          ? stored.phase
+          : "work",
+      );
+      setPlanPos(clampNumber(stored.planPos, 0, 64, 0));
+      setPlanDone(Boolean(stored.planDone));
+      setSavedSeconds(clampNumber(stored.savedSeconds, 0, 86400, 0));
+      if (stored.completedDay === todayKey()) {
+        setCompletedPomodoros(clampNumber(stored.completedPomodoros, 0, 999, 0));
+      }
+      pendingRestoreRef.current = { ...stored, mode: storedMode };
+    }
+    setTimerRestored(true);
+  }, []);
+
   // Si cambian los ajustes de duración con el temporizador parado, actualizar la cuenta.
   // Ojo: `running` NO está en las dependencias a propósito — pausar no debe resetear el tiempo.
   useEffect(() => {
     if (running || sharedSyncRef.current) return;
+
+    // Solo cuando los ajustes restaurados ya están aplicados (timerRestored).
+    const pending = timerRestored ? pendingRestoreRef.current : null;
+    if (pending) {
+      pendingRestoreRef.current = null;
+      const now = Date.now();
+      const savedAt = Number(pending.savedAt) || 0;
+      const recent = now - savedAt < RESUME_RUNNING_MS;
+
+      if (pending.mode === "stopwatch") {
+        const startedAt = Number(pending.startedAt);
+        if (pending.running && startedAt) {
+          if (recent) {
+            startAtRef.current = startedAt;
+            setElapsed(Math.max(0, (now - startedAt) / 1000));
+            setRunning(true);
+          } else {
+            setElapsed(Math.max(0, (savedAt - startedAt) / 1000));
+          }
+        } else {
+          setElapsed(clampNumber(pending.elapsed, 0, 86400, 0));
+        }
+        setRemaining(0);
+        setTotal(0);
+        return;
+      }
+
+      const restoredTotal = clampNumber(pending.total, 1, 86400, 0);
+      if (!restoredTotal) {
+        const d = durationForPhase(phase);
+        setRemaining(d);
+        setTotal(d);
+        return;
+      }
+      setTotal(restoredTotal);
+      const endsAt = Number(pending.endsAt);
+      if (pending.running && endsAt) {
+        const leftAtClose = (endsAt - savedAt) / 1000;
+        // Recarga rápida, o una fase que ya había acabado con la pestaña
+        // abierta: sigue corriendo (y se completa en el primer tick).
+        if (recent || leftAtClose <= 0) {
+          endAtRef.current = endsAt;
+          setRemaining(Math.max(0, (endsAt - now) / 1000));
+          setRunning(true);
+        } else {
+          setRemaining(Math.min(restoredTotal, leftAtClose));
+        }
+      } else {
+        setRemaining(clampNumber(pending.remaining, 0, restoredTotal, restoredTotal));
+      }
+      return;
+    }
+
     const d = durationForPhase(phase);
     setRemaining(d);
     setTotal(d);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [durationForPhase, phase]);
+  }, [durationForPhase, phase, timerRestored]);
+
+  // Guardar el estado del reloj en este navegador. No se escribe en cada tick:
+  // basta con los cambios estructurales y con el momento de cerrar la página,
+  // porque con el reloj en marcha se guardan los instantes de inicio/fin.
+  const latestTimerStateRef = useRef(null);
+  latestTimerStateRef.current = {
+    mode,
+    workMin,
+    breakMin,
+    longBreakMin,
+    timerMin,
+    cycles,
+    phase,
+    planPos,
+    planDone,
+    running,
+    remaining,
+    total,
+    elapsed,
+    savedSeconds,
+    completedPomodoros,
+  };
+
+  const persistTimerState = useCallback(() => {
+    const state = latestTimerStateRef.current;
+    if (!state) return;
+    const now = Date.now();
+    const isStopwatch = state.mode === "stopwatch";
+    try {
+      localStorage.setItem(
+        TIMER_STATE_KEY,
+        JSON.stringify({
+          ...state,
+          endsAt:
+            state.running && !isStopwatch ? endAtRef.current || null : null,
+          startedAt:
+            state.running && isStopwatch ? startAtRef.current || null : null,
+          completedDay: todayKey(),
+          savedAt: now,
+        }),
+      );
+    } catch {
+      // almacenamiento lleno o bloqueado: no es crítico
+    }
+  }, []);
+
+  const pausedRemainingKey = running ? null : Math.round(remaining);
+  const pausedElapsedKey = running ? null : Math.round(elapsed);
+  useEffect(() => {
+    if (!timerRestored || pendingRestoreRef.current) return;
+    persistTimerState();
+  }, [
+    timerRestored,
+    persistTimerState,
+    mode,
+    workMin,
+    breakMin,
+    longBreakMin,
+    timerMin,
+    cycles,
+    phase,
+    planPos,
+    planDone,
+    running,
+    total,
+    savedSeconds,
+    completedPomodoros,
+    pausedRemainingKey,
+    pausedElapsedKey,
+  ]);
+
+  useEffect(() => {
+    const handleHide = () => {
+      if (timerRestored && !pendingRestoreRef.current) persistTimerState();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === "hidden") handleHide();
+    };
+    window.addEventListener("pagehide", handleHide);
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      window.removeEventListener("pagehide", handleHide);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [timerRestored, persistTimerState]);
 
   // Lo que se muestra en el reloj: cuenta atrás o, en cronómetro, hacia arriba.
   const displaySeconds = mode === "stopwatch" ? elapsed : remaining;
@@ -618,6 +815,7 @@ export function TimerProvider({ children }) {
   const syncSharedState = useCallback((sharedTimer) => {
     if (!sharedTimer) return;
     sharedSyncRef.current = true;
+    pendingRestoreRef.current = null;
 
     const nextMode = TIMER_MODES.includes(sharedTimer.mode)
       ? sharedTimer.mode
