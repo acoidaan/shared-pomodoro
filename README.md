@@ -108,13 +108,39 @@ npx firebase-tools deploy --only firestore:rules
 También puedes copiar manualmente `firestore.rules` en **Firestore → Rules** y
 pulsar **Publicar**.
 
+> Vuelve a publicar las reglas cada vez que cambie `firestore.rules` (por
+> ejemplo, las salas abiertas necesitan las reglas de diciembre de 2026).
+
+### Emuladores locales (opcional)
+
+Para desarrollar sin tocar el proyecto real:
+
+```bash
+npx firebase-tools emulators:start --only auth,firestore --project demo-pomodoro
+```
+
+y en `.env.local` usa valores de prueba (`NEXT_PUBLIC_FIREBASE_PROJECT_ID=demo-pomodoro`)
+junto con `NEXT_PUBLIC_FIREBASE_EMULATOR_HOST=127.0.0.1`. Los emuladores aplican
+las mismas reglas de `firestore.rules`. Necesitan Java instalado.
+
 Reinicia `npm run dev` después de crear `.env.local`.
 
 ## Salas
 
-- El anfitrión pulsa **Crear sala**.
+- El anfitrión pulsa **Crear sala** (en el inicio o en la página **Salas**, donde
+  además puede ponerle nombre y hacerla abierta).
 - Se genera un código corto y una URL como `/room/ABC123`.
-- Los invitados entran mediante el enlace o escribiendo el código.
+- Los invitados entran mediante el enlace, escribiendo el código o, si la sala es
+  abierta, desde **Salas → Salas abiertas**. En el móvil, «Copiar invitación»
+  abre el menú de compartir.
+- **Tus salas**: cada sala en la que entras queda guardada en el navegador. En
+  **Salas** (y en el inicio) ves quién está dentro ahora mismo y qué hace el
+  reloj, y entras con un clic, sin recordar códigos.
+- **Avisos**: dentro de una sala te avisa cuando alguien entra o sale. Fuera de
+  ella, mientras la app esté abierta en cualquier página, te avisa cuando alguien
+  entra en una de tus salas, con un botón para unirte. Si la pestaña está en
+  segundo plano y diste permiso, llega como notificación del sistema.
+- El creador puede hacer la sala abierta o privada en cualquier momento.
 - Cualquier participante puede iniciar, pausar y ajustar el temporizador.
 - Todos reciben el mismo estado y la misma hora de finalización.
 - Cada participante conserva su color pastel y solo edita su propia lista.

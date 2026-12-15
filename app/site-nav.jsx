@@ -13,6 +13,7 @@ export default function SiteNav() {
   const statsHref = roomCode ? `/room/${roomCode}/stats` : "/stats";
   const links = [
     { href: timerHref, label: "Temporizador", active: pathname === timerHref },
+    { href: "/salas", label: "Salas", active: pathname.startsWith("/salas") },
     { href: "/huerto", label: "Huerto", active: pathname.startsWith("/huerto") },
     {
       href: statsHref,

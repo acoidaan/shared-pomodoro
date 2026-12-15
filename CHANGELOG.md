@@ -4,6 +4,64 @@ Cambios notables del proyecto, del más reciente al más antiguo. Cada entrada
 explica qué cambia para quien usa la app y, si hace falta, cómo funciona por
 dentro.
 
+## 2026-12-15 — Salas fáciles de encontrar y avisos de entrada
+
+> **Acción necesaria:** publica las reglas nuevas de `firestore.rules`
+> (`npx firebase-tools deploy --only firestore:rules`, o pegándolas en
+> Firebase → Firestore → Reglas). Sin ellas todo lo demás funciona, pero no se
+> pueden listar las «Salas abiertas» ni cambiar una sala entre abierta y privada.
+
+### Añadido
+
+- **Página «Salas»** (`/salas`, nuevo enlace en el menú):
+  - **Tus salas**: todas las salas en las que has entrado quedan guardadas en
+    el navegador (máximo 10). Cada una muestra en directo quién está dentro y
+    qué hace el reloj (concentración, descanso, cronómetro…), con un botón
+    «Unirme»/«Entrar». Se pueden quitar con la ×.
+  - **Salas abiertas**: las salas que su creador marca como abiertas aparecen
+    aquí para que cualquiera se una sin código ni invitación.
+  - Formulario para crear sala con **nombre propio** y casilla «Sala abierta»,
+    y para entrar con código.
+- **Accesos rápidos en el inicio**: tus 3 salas más recientes, con quién está
+  dentro, debajo del bloque «Crea una sala».
+- **Avisos de entrada y salida**:
+  - Dentro de una sala: «Luis se ha unido» / «Luis ha salido de la sala».
+  - Fuera de ella, en cualquier página de la app: «Ana ha entrado en
+    Biblioteca», con botón «Unirme». Vigila todas «Tus salas».
+  - Si la pestaña está en segundo plano y hay permiso de notificaciones, el
+    aviso de entrada llega también como notificación del sistema.
+- **Sala abierta o privada**: el creador puede cambiarla desde la barra de la
+  sala, que muestra una etiqueta «Abierta» o «Privada».
+- **Compartir en el móvil**: en pantallas táctiles, «Copiar invitación» abre el
+  menú de compartir del sistema (WhatsApp, Telegram…).
+- **Emuladores de Firebase** para desarrollo: configuración en `firebase.json`
+  y variable opcional `NEXT_PUBLIC_FIREBASE_EMULATOR_HOST` (ver README).
+
+### Cambiado
+
+- `firestore.rules`: se pueden listar las salas con `visibility == 'public'`.
+  El creador puede cambiar `title` y `visibility`. Al crear una sala se
+  validan el título (1–60 caracteres) y la visibilidad.
+- Las salas nuevas guardan el campo `visibility` (`private` por defecto). Las
+  salas antiguas, sin ese campo, se tratan como privadas.
+
+### Limitaciones conocidas
+
+- Los avisos solo llegan con la app abierta en alguna pestaña. Para avisar con
+  la app cerrada harían falta notificaciones push (Cloud Functions + FCM), que
+  requieren el plan de pago de Firebase.
+- «Tus salas» vive en el navegador: en otro dispositivo empieza vacía, porque
+  los usuarios son anónimos y no hay cuenta que sincronizar.
+
+### Archivos
+
+- Nuevos: `app/salas/page.jsx`, `app/room-card.jsx`, `app/toast-context.jsx`,
+  `lib/roomDirectory.js`.
+- Modificados: `app/room-context.jsx`, `app/room-controls.jsx`, `app/page.jsx`,
+  `app/layout.jsx`, `app/site-nav.jsx`, `app/globals.css`, `lib/rooms.js`,
+  `lib/firebaseClient.js`, `firestore.rules`, `firebase.json`,
+  `.env.local.example`, `.gitignore`, `README.md`.
+
 ## 2026-12-15 — El reloj sobrevive a recargas y atajo de teclado
 
 ### Añadido
