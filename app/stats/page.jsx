@@ -14,6 +14,14 @@ function formatMinutes(min) {
   return m === 0 ? `${h} h` : `${h} h ${m} min`;
 }
 
+function sessionLabel(session) {
+  if (session.mode === "stopwatch") return "Cronómetro";
+  if (session.mode === "timer") {
+    return session.partial ? "Temporizador (parcial)" : "Temporizador";
+  }
+  return session.partial ? "Pomodoro (parcial)" : "Pomodoro";
+}
+
 function dayKey(date) {
   return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
 }
@@ -81,7 +89,8 @@ export function StatsDashboard({ roomCode = null }) {
       const name = session.name || "Invitado";
       totalMinutes += minutes;
       minutesByDay.set(key, (minutesByDay.get(key) || 0) + minutes);
-      if (session.mode === "pomodoro") pomodoros += 1;
+      // Un pomodoro guardado a medias suma minutos, pero no cuenta como completo.
+      if (session.mode === "pomodoro" && !session.partial) pomodoros += 1;
 
       if (!byUser.has(name)) {
         byUser.set(name, { name, minutes: 0, week: 0, sessions: 0 });
@@ -277,10 +286,12 @@ export function StatsDashboard({ roomCode = null }) {
             <div className="feed personal-feed">
               {stats.recent.map((session, index) => (
                 <div className="feed-item" key={session.id ?? index}>
-                  <span className={`session-type-dot ${session.mode === "timer" ? "timer" : ""}`} />
+                  <span
+                    className={`session-type-dot ${session.mode === "timer" || session.mode === "stopwatch" ? session.mode : ""}`}
+                  />
                   <span className="who">
                     <strong>
-                      {session.name} · {session.mode === "pomodoro" ? "Pomodoro" : "Temporizador"}
+                      {session.name} · {sessionLabel(session)}
                     </strong>
                     <small>{session.minutes} minutos de concentración</small>
                   </span>

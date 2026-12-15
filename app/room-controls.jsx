@@ -6,25 +6,7 @@ import { useState } from "react";
 import { hasFirebase } from "../lib/firebaseClient";
 import { createRoom, joinRoom, normalizeRoomCode } from "../lib/rooms";
 import { useRoom } from "./room-context";
-import { useTimer } from "./timer-context";
-
-function timerSnapshot(timer) {
-  return {
-    mode: timer.mode,
-    phase: timer.phase,
-    running: timer.running,
-    endsAt: timer.running ? Date.now() + timer.remaining * 1000 : null,
-    remaining: timer.remaining,
-    total: timer.total,
-    workMin: timer.workMin,
-    breakMin: timer.breakMin,
-    longBreakMin: timer.longBreakMin,
-    timerMin: timer.timerMin,
-    cycles: timer.cycles,
-    planPos: timer.planPos,
-    planDone: timer.planDone,
-  };
-}
+import { sharedTimerSnapshot, useTimer } from "./timer-context";
 
 export function RoomLauncher() {
   const timer = useTimer();
@@ -41,7 +23,7 @@ export function RoomLauncher() {
       const code = await createRoom({
         name: timer.name,
         tasks: timer.tasks,
-        timer: timerSnapshot(timer),
+        timer: sharedTimerSnapshot(timer),
       });
       router.push(`/room/${code}`);
     } catch (createError) {

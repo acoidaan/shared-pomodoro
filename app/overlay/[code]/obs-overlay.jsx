@@ -3,10 +3,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { avatarColor } from "../../../lib/avatar";
 import { ensureAnonymousUser, subscribeToMembers, subscribeToRoom } from "../../../lib/rooms";
-import { formatTime } from "../../timer-context";
+import {
+  formatElapsed,
+  formatTime,
+  sharedElapsedSeconds,
+} from "../../timer-context";
 
 function phaseLabel(timer) {
   if (!timer) return "Preparando sesión";
+  if (timer.mode === "stopwatch") return "Cronómetro";
   if (timer.mode === "timer") return "Temporizador";
   if (timer.phase === "work") return "En concentración";
   if (timer.phase === "longBreak") return "Descanso largo";
@@ -84,11 +89,16 @@ export default function ObsOverlay({ code }) {
   );
 
   const timer = room?.timer;
+  const isStopwatch = timer?.mode === "stopwatch";
+  const elapsed = isStopwatch ? sharedElapsedSeconds(timer, now) : 0;
   const remaining = timer?.running && timer?.endsAt
     ? Math.max(0, (Number(timer.endsAt) - now) / 1000)
     : Math.max(0, Number(timer?.remaining) || Number(timer?.total) || 0);
   const total = Math.max(1, Number(timer?.total) || remaining || 1);
-  const progress = Math.max(0, Math.min(100, ((total - remaining) / total) * 100));
+  // En cronómetro la barra da una vuelta completa cada hora.
+  const progress = isStopwatch
+    ? ((elapsed % 3600) / 3600) * 100
+    : Math.max(0, Math.min(100, ((total - remaining) / total) * 100));
   const isBreak = timer?.mode === "pomodoro" && timer?.phase !== "work";
 
   if (status === "connecting") {
@@ -107,7 +117,9 @@ export default function ObsOverlay({ code }) {
           <span>{room.title || `Sala ${code}`}</span>
         </div>
         <span className="obs-phase">{phaseLabel(timer)}</span>
-        <strong className="obs-time">{formatTime(remaining)}</strong>
+        <strong className="obs-time">
+          {isStopwatch ? formatElapsed(elapsed) : formatTime(remaining)}
+        </strong>
         <span className="obs-state">
           {timer?.running ? "Sesión en curso" : "Listos para empezar"}
         </span>
