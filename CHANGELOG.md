@@ -4,6 +4,28 @@ Cambios notables del proyecto, del más reciente al más antiguo. Cada entrada
 explica qué cambia para quien usa la app y, si hace falta, cómo funciona por
 dentro.
 
+## 2026-12-15 — «Tus salas» se rellena con tu historial
+
+### Arreglado
+
+- «Tus salas» salía vacía aunque ya hubieras usado salas, porque solo apuntaba
+  las salas visitadas después de la actualización. Ahora, la primera vez que
+  abres el inicio o «Salas», se añaden solas las salas donde ya guardaste
+  sesiones: el historial guarda el código de la sala de cada sesión. Solo se
+  añaden las que siguen existiendo y no han caducado. Funciona también sin
+  las reglas nuevas publicadas.
+- Mensajes más claros:
+  - Si «Salas abiertas» falla por falta de permisos, se dice que faltan las
+    reglas nuevas de Firestore y que mientras tanto se puede entrar con el
+    código o el enlace.
+  - Se explica que las salas creadas antes de esta función son privadas
+    hasta que su creador pulse «Hacer abierta».
+
+### Archivos
+
+- `lib/roomDirectory.js` (`importRecentRoomsFromHistory`, `useImportRecentRooms`),
+  `app/room-card.jsx`, `app/salas/page.jsx`.
+
 ## 2026-12-15 — Salas fáciles de encontrar y avisos de entrada
 
 > **Acción necesaria:** publica las reglas nuevas de `firestore.rules`

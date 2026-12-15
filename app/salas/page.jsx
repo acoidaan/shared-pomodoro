@@ -7,6 +7,7 @@ import { hasFirebase } from "../../lib/firebaseClient";
 import {
   forgetRecentRoom,
   subscribeToPublicRooms,
+  useImportRecentRooms,
   useRecentRooms,
 } from "../../lib/roomDirectory";
 import { createRoom, joinRoom, normalizeRoomCode } from "../../lib/rooms";
@@ -30,6 +31,7 @@ export default function RoomsPage() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const hasName = Boolean(timer.name.trim());
+  useImportRecentRooms(uid);
 
   useEffect(() => {
     if (!uid) return;
@@ -38,10 +40,12 @@ export default function RoomsPage() {
         setPublicRooms(rooms);
         setPublicError("");
       },
-      () => {
+      (listError) => {
         setPublicRooms([]);
         setPublicError(
-          "No se pudieron cargar las salas abiertas. Si acabas de actualizar la app, publica las reglas nuevas de firestore.rules.",
+          listError?.code === "permission-denied"
+            ? "Firebase todavía no permite listar salas: falta publicar las reglas nuevas de firestore.rules (Firebase → Firestore → Reglas). Mientras tanto puedes entrar con el código o el enlace."
+            : "No se pudieron cargar las salas abiertas. Revisa tu conexión.",
         );
       },
     );
@@ -201,8 +205,9 @@ export default function RoomsPage() {
         </div>
         {recentRooms.length === 0 ? (
           <p className="rooms-empty">
-            Aún no has entrado en ninguna sala. Crea una o únete a una abierta y
-            aparecerá aquí para siempre (en este navegador).
+            Aún no has entrado en ninguna sala desde este navegador. Si tienes
+            el código o el enlace de una, entra una vez y quedará guardada aquí.
+            Las salas donde ya completaste sesiones se añaden solas.
           </p>
         ) : (
           uid && (
@@ -234,7 +239,9 @@ export default function RoomsPage() {
         ) : openRooms.length === 0 ? (
           <p className="rooms-empty">
             No hay otras salas abiertas ahora mismo. Crea una marcando «Sala
-            abierta» y otras personas podrán encontrarte.
+            abierta» y otras personas podrán encontrarte. Las salas creadas
+            antes de esta función son privadas: su creador puede abrirlas con
+            «Hacer abierta» desde la propia sala.
           </p>
         ) : (
           <div className="room-card-grid">
