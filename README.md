@@ -3,6 +3,22 @@
 Un espacio de concentración compartido para crear salas privadas, sincronizar un
 temporizador y enseñar las prioridades de cada participante en tiempo real.
 
+## Modos de reloj
+
+- **Pomodoro**: bloques de concentración con descansos cortos y uno largo por ciclo.
+- **Temporizador**: una cuenta atrás con la duración que elijas.
+- **Cronómetro**: cuenta hacia arriba sin límite; guardas cuando terminas.
+
+En cualquier modo, **Terminar y guardar** registra los minutos ya trabajados
+si tienes que parar antes de tiempo. Dentro de una sala el botón se llama
+**Guardar mi tiempo**: guarda solo tus minutos y no detiene el reloj del resto.
+
+El estado del reloj se recuerda en el navegador: tras una recarga sigue en
+marcha y, si cierras la pestaña un rato, al volver lo encuentras en pausa donde
+lo dejaste. La barra espaciadora empieza o pausa la sesión.
+
+Los cambios de cada versión están en [`CHANGELOG.md`](CHANGELOG.md).
+
 ## Stack
 
 - Next.js + React
@@ -108,13 +124,16 @@ Reinicia `npm run dev` después de crear `.env.local`.
 
 ## Historial y estadísticas
 
-Cada sesión terminada se guarda en un historial compartido para que el grupo de
+Cada sesión terminada (o guardada a medias) se guarda en un historial compartido para que el grupo de
 amigos pueda comparar tiempo, sesiones y actividad semanal. Si se completa
 dentro de una sala, también se registra en el historial específico de esa sala.
 
 Al abrir las estadísticas por primera vez, las sesiones antiguas de cada usuario
 y los datos que todavía existan en `localStorage` se migran automáticamente una
 sola vez al historial común.
+
+Un pomodoro guardado antes de terminar aparece como «parcial»: suma sus minutos
+al tiempo total, pero no cuenta como pomodoro completado.
 
 Toda la persistencia y la colaboración en tiempo real utilizan Firebase. El
 proyecto ya no necesita una cuenta ni variables de Supabase.
