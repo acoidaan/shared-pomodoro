@@ -5,6 +5,7 @@ import { hasFirebase } from "../lib/firebaseClient";
 import { avatarColor } from "../lib/avatar";
 import FriendsPanel from "./friends-panel";
 import FocusTasks from "./focus-tasks";
+import { RecentRoomsStrip } from "./room-card";
 import { RoomLauncher, RoomToolbar } from "./room-controls";
 import { useRoom } from "./room-context";
 import {
@@ -348,6 +349,7 @@ export default function TimerPage() {
       </div>
 
       {roomSession ? <RoomToolbar /> : <RoomLauncher />}
+      {!roomSession && <RecentRoomsStrip />}
 
       <div className="focus-layout">
         <section className={`card timer-card ${running ? "is-running" : ""}`}>

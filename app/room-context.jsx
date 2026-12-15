@@ -14,6 +14,7 @@ import {
   rememberActiveRoom,
 } from "../lib/activeRoom";
 import { hasFirebase } from "../lib/firebaseClient";
+import { activeMembersOf, rememberRecentRoom } from "../lib/roomDirectory";
 import {
   closeRoom as closeRoomData,
   joinRoom,
@@ -21,8 +22,10 @@ import {
   subscribeToMembers,
   subscribeToRoom,
   syncRoomMember,
+  updateRoomSettings,
   updateRoomTimer,
 } from "../lib/rooms";
+import { useToast } from "./toast-context";
 import { sharedTimerSnapshot, useTimer } from "./timer-context";
 
 const RoomContext = createContext(null);
@@ -52,9 +55,11 @@ export function useRoom() {
 
 export function RoomProvider({ code, children }) {
   const timer = useTimer();
+  const { showToast } = useToast();
   const [user, setUser] = useState(null);
   const [room, setRoom] = useState(null);
   const [members, setMembers] = useState([]);
+  const [membersLoaded, setMembersLoaded] = useState(false);
   const [presenceNow, setPresenceNow] = useState(() => Date.now());
   const [status, setStatus] = useState(hasFirebase ? "connecting" : "setup");
   const [error, setError] = useState("");
@@ -117,7 +122,11 @@ export function RoomProvider({ code, children }) {
 
         unsubscribeMembers = subscribeToMembers(
           code,
-          (nextMembers) => active && setMembers(nextMembers),
+          (nextMembers) => {
+            if (!active) return;
+            setMembers(nextMembers);
+            setMembersLoaded(true);
+          },
           () => active && setError("No se pudieron cargar los participantes."),
         );
       })
@@ -186,18 +195,49 @@ export function RoomProvider({ code, children }) {
   }, [code, user, status]);
 
   const activeMembers = useMemo(
-    () =>
-      members.filter((member) => {
-        const rawLastSeen = member.lastSeenAt;
-        const rawJoinedAt = member.joinedAt;
-        const lastSeen =
-          typeof rawLastSeen === "number"
-            ? rawLastSeen
-            : rawLastSeen?.toMillis?.() || rawJoinedAt?.toMillis?.() || 0;
-        return lastSeen > 0 && presenceNow - lastSeen < 25000;
-      }),
+    () => activeMembersOf(members, presenceNow),
     [members, presenceNow],
   );
+
+  // Avisar cuando alguien entra o sale. La primera lista que llega es la
+  // situación de partida: no se avisa de quien ya estaba.
+  const presenceBaselineRef = useRef(null);
+  useEffect(() => {
+    if (status !== "ready" || !user || !membersLoaded) return;
+    const current = new Map(
+      activeMembers
+        .filter((member) => (member.uid || member.id) !== user.uid)
+        .map((member) => [member.uid || member.id, member.name || "Alguien"]),
+    );
+    const previous = presenceBaselineRef.current;
+    presenceBaselineRef.current = current;
+    if (!previous) return;
+
+    for (const [uid, memberName] of current) {
+      if (!previous.has(uid)) {
+        showToast({
+          title: `${memberName} se ha unido`,
+          body: "Ya estáis concentrándoos juntos en la sala.",
+          tone: "join",
+        });
+      }
+    }
+    for (const [uid, memberName] of previous) {
+      if (!current.has(uid)) {
+        showToast({
+          title: `${memberName} ha salido de la sala`,
+          tone: "leave",
+          notifySystem: false,
+        });
+      }
+    }
+  }, [activeMembers, status, user, membersLoaded, showToast]);
+
+  // Recordar la sala en "Tus salas" para volver sin código.
+  useEffect(() => {
+    if (status !== "ready") return;
+    rememberRecentRoom({ code, title: room?.title });
+  }, [code, status, room?.title]);
 
   const isHost = Boolean(room && user && room.hostId === user.uid);
 
@@ -275,6 +315,14 @@ export function RoomProvider({ code, children }) {
     setStatus("missing");
   }, [code, isHost]);
 
+  const updateSettings = useCallback(
+    async (changes) => {
+      if (!isHost) return;
+      await updateRoomSettings({ code, ...changes });
+    },
+    [code, isHost],
+  );
+
   const copyInvite = useCallback(async () => {
     const url = `${window.location.origin}/room/${code}`;
     await navigator.clipboard.writeText(url);
@@ -291,7 +339,9 @@ export function RoomProvider({ code, children }) {
       status,
       error,
       isHost,
+      isPublic: room?.visibility === "public",
       canControl: status === "ready" && Boolean(user),
+      updateSettings,
       copyInvite,
       leaveRoom,
       closeRoom,
@@ -305,6 +355,7 @@ export function RoomProvider({ code, children }) {
       status,
       error,
       isHost,
+      updateSettings,
       copyInvite,
       leaveRoom,
       closeRoom,

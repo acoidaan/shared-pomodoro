@@ -10,6 +10,14 @@ service cloud.firestore {
       return signedIn() && exists(/databases/$(database)/documents/rooms/$(roomId)/members/$(request.auth.uid));
     }
 
+    function validVisibility(data) {
+      return data.get('visibility', 'private') in ['public', 'private'];
+    }
+
+    function validTitle(data) {
+      return data.title is string && data.title.size() > 0 && data.title.size() <= 60;
+    }
+
     function isRoomHost(roomId) {
       return signedIn() && get(/databases/$(database)/documents/rooms/$(roomId)).data.hostId == request.auth.uid;
     }
@@ -39,11 +47,27 @@ service cloud.firestore {
 
     match /rooms/{roomId} {
       allow get: if signedIn();
-      allow list: if false;
+      // Solo se pueden listar las salas públicas ("Salas abiertas"); la
+      // consulta debe filtrar por visibility == 'public'.
+      allow list: if signedIn() && resource.data.visibility == 'public';
 
       allow create: if signedIn()
         && request.resource.data.hostId == request.auth.uid
-        && request.resource.data.timerUpdatedBy == request.auth.uid;
+        && request.resource.data.timerUpdatedBy == request.auth.uid
+        && validVisibility(request.resource.data)
+        && validTitle(request.resource.data);
+
+      // El creador puede renombrar la sala y hacerla pública o privada.
+      allow update: if signedIn()
+        && resource.data.hostId == request.auth.uid
+        && request.resource.data.hostId == resource.data.hostId
+        && validVisibility(request.resource.data)
+        && validTitle(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'visibility',
+          'title',
+          'updatedAt'
+        ]);
 
       allow update: if isRoomMember(roomId)
         && request.resource.data.hostId == resource.data.hostId
