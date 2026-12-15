@@ -23,7 +23,7 @@ import {
   syncRoomMember,
   updateRoomTimer,
 } from "../lib/rooms";
-import { useTimer } from "./timer-context";
+import { sharedTimerSnapshot, useTimer } from "./timer-context";
 
 const RoomContext = createContext(null);
 
@@ -35,6 +35,7 @@ function timerSignature(timer) {
     Boolean(timer.running),
     Math.round(Number(timer.total) || 0),
     timer.running ? null : Math.round(Number(timer.remaining) || 0),
+    timer.running ? null : Math.round(Number(timer.elapsed) || 0),
     Number(timer.workMin),
     Number(timer.breakMin),
     Number(timer.longBreakMin),
@@ -214,24 +215,13 @@ export function RoomProvider({ code, children }) {
     return () => timer.setSessionContext(null);
   }, [code, status, timer.setSessionContext]);
 
+  const pausedRemaining = timer.running ? null : Math.round(timer.remaining);
+  const pausedElapsed = timer.running ? null : Math.round(timer.elapsed);
+
   useEffect(() => {
     if (!user || !hydratedRef.current || status !== "ready") return;
 
-    const sharedTimer = {
-      mode: timer.mode,
-      phase: timer.phase,
-      running: timer.running,
-      endsAt: timer.running ? Date.now() + timer.remaining * 1000 : null,
-      remaining: timer.remaining,
-      total: timer.total,
-      workMin: timer.workMin,
-      breakMin: timer.breakMin,
-      longBreakMin: timer.longBreakMin,
-      timerMin: timer.timerMin,
-      cycles: timer.cycles,
-      planPos: timer.planPos,
-      planDone: timer.planDone,
-    };
+    const sharedTimer = sharedTimerSnapshot(timer);
     const nextSignature = timerSignature(sharedTimer);
     if (nextSignature === remoteTimerSignatureRef.current) return;
 
@@ -248,12 +238,15 @@ export function RoomProvider({ code, children }) {
     }, 120);
 
     return () => window.clearTimeout(timeout);
-    // `remaining` se lee al cambiar el estado estructural, no en cada tick.
+    // `remaining` y `elapsed` se leen al cambiar el estado estructural, no en
+    // cada tick; con el reloj parado sí cuentan (p. ej. reiniciar en pausa).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     code,
     user,
     status,
+    pausedRemaining,
+    pausedElapsed,
     timer.mode,
     timer.phase,
     timer.running,

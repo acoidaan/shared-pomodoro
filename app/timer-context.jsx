@@ -20,6 +20,55 @@ export function formatTime(totalSeconds) {
   return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
 }
 
+// Como formatTime, pero pasa a h:mm:ss a partir de una hora (cronómetro).
+export function formatElapsed(totalSeconds) {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  if (s < 3600) return formatTime(s);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  return `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+}
+
+export const TIMER_MODES = ["pomodoro", "timer", "stopwatch"];
+
+// Mínimo trabajado (en segundos) para poder guardar una sesión a medias.
+export const MIN_SAVE_SECONDS = 60;
+
+// Estado del reloj tal y como se comparte en las salas de Firestore.
+export function sharedTimerSnapshot(timer) {
+  const isStopwatch = timer.mode === "stopwatch";
+  const now = Date.now();
+  return {
+    mode: timer.mode,
+    phase: timer.phase,
+    running: timer.running,
+    endsAt:
+      timer.running && !isStopwatch ? now + timer.remaining * 1000 : null,
+    startedAt:
+      timer.running && isStopwatch ? now - timer.elapsed * 1000 : null,
+    remaining: timer.remaining,
+    total: timer.total,
+    elapsed: timer.elapsed,
+    workMin: timer.workMin,
+    breakMin: timer.breakMin,
+    longBreakMin: timer.longBreakMin,
+    timerMin: timer.timerMin,
+    cycles: timer.cycles,
+    planPos: timer.planPos,
+    planDone: timer.planDone,
+  };
+}
+
+// Segundos transcurridos de un reloj compartido (cronómetro), en vivo.
+export function sharedElapsedSeconds(sharedTimer, now = Date.now()) {
+  if (!sharedTimer) return 0;
+  if (sharedTimer.running && sharedTimer.startedAt) {
+    return Math.max(0, (now - Number(sharedTimer.startedAt)) / 1000);
+  }
+  return Math.max(0, Number(sharedTimer.elapsed) || 0);
+}
+
 // Un único AudioContext compartido, desbloqueado con el click de "Empezar".
 // Si se creara en el momento de terminar el periodo, el navegador lo
 // bloquearía por la política de autoplay y no sonaría nada.
@@ -109,7 +158,7 @@ export function TimerProvider({ children }) {
   const [name, setNameState] = useState("");
   const [nameLoaded, setNameLoaded] = useState(false);
 
-  const [mode, setMode] = useState("pomodoro"); // 'pomodoro' | 'timer'
+  const [mode, setMode] = useState("pomodoro"); // 'pomodoro' | 'timer' | 'stopwatch'
 
   // Ajustes (en minutos)
   const [workMin, setWorkMin] = useState(25);
@@ -123,6 +172,11 @@ export function TimerProvider({ children }) {
   const [running, setRunning] = useState(false);
   const [remaining, setRemaining] = useState(25 * 60); // segundos
   const [total, setTotal] = useState(25 * 60);
+  const [elapsed, setElapsed] = useState(0); // segundos (solo cronómetro)
+  // Segundos de la fase actual que ya se guardaron con "Guardar" sin parar
+  // el reloj (p. ej. en una sala). Evita contarlos dos veces al terminar.
+  const [savedSeconds, setSavedSeconds] = useState(0);
+  const [saveNotice, setSaveNotice] = useState("");
   const [completedPomodoros, setCompletedPomodoros] = useState(0); // total de la jornada
   const [planPos, setPlanPos] = useState(0); // pomodoros completados del plan actual
   const [planDone, setPlanDone] = useState(false);
@@ -130,6 +184,7 @@ export function TimerProvider({ children }) {
   const [tasks, setTasks] = useState([]);
 
   const endAtRef = useRef(null);
+  const startAtRef = useRef(null); // ancla del cronómetro
   const intervalRef = useRef(null);
   const sharedSyncRef = useRef(false);
   const sessionContextRef = useRef({ roomCode: null });
@@ -223,6 +278,7 @@ export function TimerProvider({ children }) {
 
   const durationForPhase = useCallback(
     (ph) => {
+      if (mode === "stopwatch") return 0;
       if (mode === "timer") return timerMin * 60;
       if (ph === "work") return workMin * 60;
       if (ph === "longBreak") return longBreakMin * 60;
@@ -241,16 +297,54 @@ export function TimerProvider({ children }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [durationForPhase, phase]);
 
+  // Lo que se muestra en el reloj: cuenta atrás o, en cronómetro, hacia arriba.
+  const displaySeconds = mode === "stopwatch" ? elapsed : remaining;
+
+  // Tiempo de concentración de la fase actual (los descansos no cuentan).
+  const workedSeconds =
+    mode === "stopwatch"
+      ? elapsed
+      : mode === "timer" || phase === "work"
+        ? Math.max(0, total - remaining)
+        : 0;
+  const unsavedSeconds = Math.max(0, workedSeconds - savedSeconds);
+  const canSaveProgress = unsavedSeconds >= MIN_SAVE_SECONDS;
+
+  // Si el tiempo trabajado retrocede (nueva fase, reinicio desde otro miembro
+  // de la sala...), lo guardado antes ya no corresponde a esta fase.
+  useEffect(() => {
+    if (workedSeconds < savedSeconds) setSavedSeconds(0);
+  }, [workedSeconds, savedSeconds]);
+
+  // Avisar antes de cerrar la pestaña con tiempo trabajado sin guardar.
+  useEffect(() => {
+    if (!canSaveProgress) return;
+    const handleBeforeUnload = (event) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [canSaveProgress]);
+
   // Título de la pestaña (vive en el provider: sigue actualizándose en cualquier página)
   useEffect(() => {
     if (running) {
       const label =
-        mode === "timer" ? "Timer" : phase === "work" ? "Focus" : "Descanso";
-      document.title = `${formatTime(remaining)} · ${label}`;
+        mode === "stopwatch"
+          ? "Cronómetro"
+          : mode === "timer"
+            ? "Timer"
+            : phase === "work"
+              ? "Focus"
+              : "Descanso";
+      const clock =
+        mode === "stopwatch" ? formatElapsed(elapsed) : formatTime(remaining);
+      document.title = `${clock} · ${label}`;
     } else {
       document.title = "shared pomodoro";
     }
-  }, [remaining, running, mode, phase]);
+  }, [remaining, elapsed, running, mode, phase]);
 
   // Segundos que quedan para terminar TODO el plan (fase actual incluida).
   // Simula las fases que faltan: trabajos, descansos y el descanso largo final.
@@ -282,27 +376,41 @@ export function TimerProvider({ children }) {
     totalPlanPomodoros,
   ]);
 
-  const handleComplete = useCallback(() => {
-    setRunning(false);
-    playChime();
-
-    // Minutos reales de la sesión (importante al unirse al pomodoro de otro,
-    // que puede durar distinto que tus propios ajustes)
-    const sessionMinutes = Math.max(1, Math.round(total / 60));
-
-    if (mode === "timer") {
-      notify("¡Tiempo completado!");
+  const recordSession = useCallback(
+    ({ sessionMode, minutes, partial = false }) => {
       setSaveError("");
-      saveSession({
+      return saveSession({
         name: name.trim(),
-        mode: "timer",
-        minutes: sessionMinutes,
+        mode: sessionMode,
+        minutes,
+        partial,
         roomCode: sessionContextRef.current.roomCode,
       }).catch(() =>
         setSaveError(
           "No se pudo guardar la sesión. Revisa tu conexión con Firebase.",
         ),
       );
+    },
+    [name],
+  );
+
+  const handleComplete = useCallback(() => {
+    setRunning(false);
+    playChime();
+
+    // Minutos reales de la sesión (importante al unirse al pomodoro de otro,
+    // que puede durar distinto que tus propios ajustes). Se descuenta lo que
+    // ya se hubiera guardado a mitad de la fase.
+    const sessionMinutes = Math.max(
+      1,
+      Math.round(Math.max(0, total - savedSeconds) / 60),
+    );
+    setSavedSeconds(0);
+    setSaveNotice("");
+
+    if (mode === "timer") {
+      notify("¡Tiempo completado!");
+      recordSession({ sessionMode: "timer", minutes: sessionMinutes });
       const d = timerMin * 60;
       setRemaining(d);
       setTotal(d);
@@ -313,17 +421,7 @@ export function TimerProvider({ children }) {
       const pos = planPos + 1;
       setCompletedPomodoros(completedPomodoros + 1);
       setPlanPos(pos);
-      setSaveError("");
-      saveSession({
-        name: name.trim(),
-        mode: "pomodoro",
-        minutes: sessionMinutes,
-        roomCode: sessionContextRef.current.roomCode,
-      }).catch(() =>
-        setSaveError(
-          "No se pudo guardar la sesión. Revisa tu conexión con Firebase.",
-        ),
-      );
+      recordSession({ sessionMode: "pomodoro", minutes: sessionMinutes });
       const nextPhase =
         pos % CYCLES_BEFORE_LONG_BREAK === 0 ? "longBreak" : "break";
       notify(
@@ -360,8 +458,9 @@ export function TimerProvider({ children }) {
   }, [
     mode,
     phase,
-    name,
     total,
+    savedSeconds,
+    recordSession,
     timerMin,
     workMin,
     breakMin,
@@ -378,6 +477,10 @@ export function TimerProvider({ children }) {
       return;
     }
     intervalRef.current = setInterval(() => {
+      if (mode === "stopwatch") {
+        setElapsed((Date.now() - startAtRef.current) / 1000);
+        return;
+      }
       const left = (endAtRef.current - Date.now()) / 1000;
       if (left <= 0) {
         clearInterval(intervalRef.current);
@@ -388,7 +491,16 @@ export function TimerProvider({ children }) {
       }
     }, 250);
     return () => clearInterval(intervalRef.current);
-  }, [running, handleComplete]);
+  }, [running, mode, handleComplete]);
+
+  const baseDuration = useCallback(
+    (m) => {
+      if (m === "stopwatch") return 0;
+      if (m === "timer") return timerMin * 60;
+      return workMin * 60;
+    },
+    [timerMin, workMin],
+  );
 
   const start = useCallback(() => {
     if (!name.trim()) return;
@@ -400,9 +512,14 @@ export function TimerProvider({ children }) {
       Notification.requestPermission();
     }
     setPlanDone(false);
-    endAtRef.current = Date.now() + remaining * 1000;
+    setSaveNotice("");
+    if (mode === "stopwatch") {
+      startAtRef.current = Date.now() - elapsed * 1000;
+    } else {
+      endAtRef.current = Date.now() + remaining * 1000;
+    }
     setRunning(true);
-  }, [name, remaining]);
+  }, [name, mode, elapsed, remaining]);
 
   const pause = useCallback(() => {
     setRunning(false);
@@ -413,10 +530,51 @@ export function TimerProvider({ children }) {
     setPhase("work");
     setPlanPos(0);
     setPlanDone(false);
-    const d = mode === "timer" ? timerMin * 60 : workMin * 60;
+    setElapsed(0);
+    setSavedSeconds(0);
+    setSaveNotice("");
+    const d = baseDuration(mode);
     setRemaining(d);
     setTotal(d);
-  }, [mode, timerMin, workMin]);
+  }, [mode, baseDuration]);
+
+  // Guarda el tiempo trabajado en la fase actual sin esperar a que termine.
+  // - stop = true: además para el reloj y lo deja listo para empezar de nuevo
+  //   (uso normal: "tengo que irme").
+  // - stop = false: solo guarda tus minutos y deja el reloj como está
+  //   (en una sala, para no cortar la sesión al resto). Al terminar la fase
+  //   únicamente se guardará lo que falte.
+  const saveProgress = useCallback(
+    ({ stop = true } = {}) => {
+      if (unsavedSeconds < MIN_SAVE_SECONDS) return false;
+      const minutes = Math.round(unsavedSeconds / 60);
+      recordSession({
+        sessionMode: mode,
+        minutes,
+        partial: mode !== "stopwatch",
+      });
+      setSaveNotice(
+        `${minutes} ${minutes === 1 ? "minuto guardado" : "minutos guardados"}.`,
+      );
+
+      if (!stop) {
+        setSavedSeconds(workedSeconds);
+        return true;
+      }
+
+      setRunning(false);
+      setSavedSeconds(0);
+      setElapsed(0);
+      // En pomodoro se repite el bloque actual: el plan no avanza porque el
+      // pomodoro no se completó.
+      setPhase("work");
+      const d = baseDuration(mode);
+      setRemaining(d);
+      setTotal(d);
+      return true;
+    },
+    [unsavedSeconds, workedSeconds, mode, recordSession, baseDuration],
+  );
 
   const skipPhase = useCallback(() => {
     if (mode !== "pomodoro" || phase === "work") return;
@@ -441,34 +599,49 @@ export function TimerProvider({ children }) {
 
   const switchMode = useCallback(
     (m) => {
-      if (m === mode) return;
+      if (m === mode || !TIMER_MODES.includes(m)) return;
       setRunning(false);
       setMode(m);
       setPhase("work");
       setPlanPos(0);
       setPlanDone(false);
-      const d = m === "timer" ? timerMin * 60 : workMin * 60;
+      setElapsed(0);
+      setSavedSeconds(0);
+      setSaveNotice("");
+      const d = baseDuration(m);
       setRemaining(d);
       setTotal(d);
     },
-    [mode, timerMin, workMin],
+    [mode, baseDuration],
   );
 
   const syncSharedState = useCallback((sharedTimer) => {
     if (!sharedTimer) return;
     sharedSyncRef.current = true;
 
-    const nextMode = sharedTimer.mode === "timer" ? "timer" : "pomodoro";
+    const nextMode = TIMER_MODES.includes(sharedTimer.mode)
+      ? sharedTimer.mode
+      : "pomodoro";
+    const isStopwatch = nextMode === "stopwatch";
     const nextPhase = ["work", "break", "longBreak"].includes(
       sharedTimer.phase,
     )
       ? sharedTimer.phase
       : "work";
-    const nextTotal = Math.max(1, Number(sharedTimer.total) || 25 * 60);
-    const nextRunning = Boolean(sharedTimer.running && sharedTimer.endsAt);
-    const nextRemaining = nextRunning
-      ? Math.max(0, (Number(sharedTimer.endsAt) - Date.now()) / 1000)
-      : Math.max(0, Number(sharedTimer.remaining) || nextTotal);
+    const nextTotal = isStopwatch
+      ? 0
+      : Math.max(1, Number(sharedTimer.total) || 25 * 60);
+    const nextRunning = Boolean(
+      sharedTimer.running &&
+        (isStopwatch ? sharedTimer.startedAt : sharedTimer.endsAt),
+    );
+    let nextRemaining = 0;
+    if (!isStopwatch) {
+      nextRemaining = nextRunning
+        ? Math.max(0, (Number(sharedTimer.endsAt) - Date.now()) / 1000)
+        : Math.max(0, Number(sharedTimer.remaining) || nextTotal);
+    }
+    const nextElapsed = isStopwatch ? sharedElapsedSeconds(sharedTimer) : 0;
 
     setMode(nextMode);
     setPhase(nextPhase);
@@ -481,8 +654,12 @@ export function TimerProvider({ children }) {
     setPlanDone(Boolean(sharedTimer.planDone));
     setTotal(nextTotal);
     setRemaining(nextRemaining);
-    endAtRef.current = nextRunning ? Number(sharedTimer.endsAt) : null;
-    setRunning(nextRunning && nextRemaining > 0);
+    setElapsed(nextElapsed);
+    endAtRef.current =
+      nextRunning && !isStopwatch ? Number(sharedTimer.endsAt) : null;
+    startAtRef.current =
+      nextRunning && isStopwatch ? Number(sharedTimer.startedAt) : null;
+    setRunning(nextRunning && (isStopwatch || nextRemaining > 0));
 
     window.setTimeout(() => {
       sharedSyncRef.current = false;
@@ -508,6 +685,11 @@ export function TimerProvider({ children }) {
     running,
     remaining,
     total,
+    elapsed,
+    displaySeconds,
+    unsavedSeconds,
+    canSaveProgress,
+    saveNotice,
     completedPomodoros,
     planPos,
     planDone,
@@ -523,6 +705,7 @@ export function TimerProvider({ children }) {
     start,
     pause,
     reset,
+    saveProgress,
     skipPhase,
     switchMode,
   };

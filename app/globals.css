@@ -4152,3 +4152,17 @@ table.leaderboard,
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------- Cronómetro y guardado parcial ---------- */
+
+.setting-hint {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.session-type-dot.stopwatch {
+  background: var(--green);
+  box-shadow: 0 0 0 5px var(--green-soft);
+}

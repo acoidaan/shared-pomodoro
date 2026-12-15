@@ -2,22 +2,34 @@
 
 import { useEffect, useState } from "react";
 import { avatarColor } from "../lib/avatar";
-import { formatTime } from "./timer-context";
+import {
+  formatElapsed,
+  formatTime,
+  sharedElapsedSeconds,
+} from "./timer-context";
 import { useRoom } from "./room-context";
 
 function statusFor(member, now) {
+  if (member.mode === "stopwatch" && member.running && member.startedAt) {
+    return {
+      label: "Cronómetro",
+      clock: formatElapsed(sharedElapsedSeconds(member, now)),
+      kind: "timer",
+    };
+  }
   if (member.running && member.endAt) {
     const left = (member.endAt - now) / 1000;
-    if (left <= 0) return { label: "Terminando…", left: null, kind: "ending" };
+    if (left <= 0) return { label: "Terminando…", clock: null, kind: "ending" };
+    const clock = formatTime(left);
     if (member.mode === "timer") {
-      return { label: "Temporizador", left, kind: "timer" };
+      return { label: "Temporizador", clock, kind: "timer" };
     }
     if (member.phase === "work") {
-      return { label: "En concentración", left, kind: "focus" };
+      return { label: "En concentración", clock, kind: "focus" };
     }
-    return { label: "En descanso", left, kind: "break" };
+    return { label: "En descanso", clock, kind: "break" };
   }
-  return { label: "Disponible", left: null, kind: "online" };
+  return { label: "Disponible", clock: null, kind: "online" };
 }
 
 export default function FriendsPanel() {
@@ -42,6 +54,8 @@ export default function FriendsPanel() {
       phase: roomTimer?.phase,
       running: roomTimer?.running,
       endAt: roomTimer?.endsAt,
+      startedAt: roomTimer?.startedAt,
+      elapsed: roomTimer?.elapsed,
     }))
     .sort((a, b) => {
       if (a.memberId === myMemberId) return -1;
@@ -97,9 +111,9 @@ export default function FriendsPanel() {
                 <span className={`friend-status ${status.kind}`}>
                   <span className="friend-status-dot" />
                   {status.label}
-                  {status.left != null && (
+                  {status.clock && (
                     <strong className="friend-countdown">
-                      {formatTime(status.left)}
+                      {status.clock}
                     </strong>
                   )}
                 </span>
