@@ -27,12 +27,12 @@ export default function HeaderTimer() {
       {mode === "stopwatch" ? formatElapsed(elapsed) : formatTime(remaining)}
       <span className="header-timer-label">
         {mode === "stopwatch"
-          ? "⏱️"
+          ? "Cronómetro"
           : mode === "timer"
-            ? "⏳"
+            ? "Temporizador"
             : isBreak
-              ? "☕"
-              : "🍅"}
+              ? "Descanso"
+              : "Enfoque"}
       </span>
     </Link>
   );

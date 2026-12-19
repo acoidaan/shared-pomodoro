@@ -173,7 +173,7 @@ export function StatsDashboard({ roomCode = null }) {
       {stats && stats.totalSessions === 0 && (
         <div className="stats-empty card">
           <span className="stats-empty-mark">01</span>
-          <h2>{isRoom ? "La sala todavía no tiene historial." : "El grupo todavía no tiene historial."}</h2>
+          <h2>{isRoom ? "La sala todavía no tiene historial" : "El grupo todavía no tiene historial"}</h2>
           <p>
             Cuando alguien complete un bloque de concentración aparecerá aquí
             para que podáis seguir el progreso entre todos.

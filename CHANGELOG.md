@@ -4,6 +4,53 @@ Cambios notables del proyecto, del más reciente al más antiguo. Cada entrada
 explica qué cambia para quien usa la app y, si hace falta, cómo funciona por
 dentro.
 
+## 2026-12-19 — Pulido visual (unslop)
+
+Pulido en toda la app para quitar los rasgos típicos de interfaz generada por
+IA, sin cambiar la paleta, la tipografía serif de los titulares, la
+distribución ni el anillo del reloj.
+
+### Cambiado
+
+- **Logo**: el tomate ya no lleva degradado, sombra de color ni brillo. Ahora
+  es plano, en terracota, con su hoja.
+- **Etiquetas**: las 17 etiquetas en MAYÚSCULAS con letras espaciadas
+  («CONCENTRACIÓN», «PROGRESO DEL PLAN»…) pasan a texto normal.
+- **Grosores de letra**: de 9 grosores distintos (500 a 900) a solo 500 y 600.
+  La jerarquía la dan el tamaño y el color.
+- **Color**: fuera las 21 manchas de color difuminado detrás de los bloques y
+  del fondo, y las sombras de color de botones y logo. Los degradados entre
+  dos tonos (botón principal, barras, logo) pasan a color sólido. Se mantienen
+  los degradados dentro de un mismo neutro y el suelo del huerto.
+- **Emoji**: el contador de la cabecera muestra una palabra («Enfoque»,
+  «Descanso», «Temporizador», «Cronómetro») en vez de 🍅☕⏳⏱️. Fuera también
+  los emoji de las notificaciones, del aviso de error del huerto y de los
+  recuentos de tomates.
+- **Textos**: sin exclamaciones en notificaciones ni estados vacíos, y sin
+  punto final en los titulares. «Backend pendiente» pasa a «Salas sin
+  conectar».
+- **Relleno decorativo fuera**: los iconos «01/02/03» de las tarjetas de
+  resumen, el «✦» del consejo de enfoque, el brillo detrás del anillo y el
+  balanceo en bucle de las plantas.
+- **Detalles**: `transition: all` pasa a propiedades concretas, y los
+  espaciados más visibles (tarjetas de resumen, bloque de salas, tarjetas de
+  sala) se ajustan a la cuadrícula de 4px.
+
+### Sin cambiar, a propósito
+
+- Los puntos que laten siguen donde indican algo en directo: el reloj en
+  marcha o gente dentro de una sala.
+- Las plantas y tomates del huerto son el contenido de esa página.
+  Sugerencia para más adelante: dibujarlos en SVG con el mismo estilo plano
+  que el logo.
+
+### Archivos
+
+- `app/globals.css`, `app/header-timer.jsx`, `app/page.jsx`,
+  `app/timer-context.jsx`, `app/huerto/page.jsx`, `app/room-controls.jsx`,
+  `app/salas/page.jsx`, `app/stats/page.jsx`, `app/room/[code]/room-client.jsx`,
+  `app/room/[code]/stats/room-stats-client.jsx`.
+
 ## 2026-12-15 — «Tus salas» se rellena con tu historial
 
 ### Arreglado

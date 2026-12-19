@@ -106,7 +106,7 @@ export default function RoomsPage() {
       <div className="room-gate card">
         <span className="room-gate-mark">01</span>
         <span className="eyebrow">Configuración necesaria</span>
-        <h1>Las salas necesitan Firebase.</h1>
+        <h1>Las salas necesitan Firebase</h1>
         <p>
           Añade las credenciales gratuitas de Firebase (mira el README) para
           crear salas, ver quién está dentro y recibir avisos.
@@ -123,7 +123,7 @@ export default function RoomsPage() {
       <section className="dashboard-heading">
         <div>
           <span className="eyebrow">Salas</span>
-          <h1>Concéntrate en compañía.</h1>
+          <h1>Concéntrate en compañía</h1>
           <p>
             Vuelve a tus salas sin recordar códigos, mira quién está dentro y
             únete con un clic. Te avisaremos cuando alguien entre.

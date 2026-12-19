@@ -276,8 +276,8 @@ export default function TimerPage() {
           </span>
           <h1>
             {roomSession
-              ? `Enfócate junto a ${Math.max(0, roomSession.members.length - 1)} ${roomSession.members.length === 2 ? "persona" : "personas"}.`
-              : "Tu próxima sesión empieza aquí."}
+              ? `Enfócate junto a ${Math.max(0, roomSession.members.length - 1)} ${roomSession.members.length === 2 ? "persona" : "personas"}`
+              : "Tu próxima sesión empieza aquí"}
           </h1>
           <p>
             {roomSession
@@ -320,14 +320,12 @@ export default function TimerPage() {
 
       <div className="quick-stats" aria-label="Resumen de la sesión">
         <div className="quick-stat">
-          <span className="quick-stat-icon accent">01</span>
           <div>
             <strong>{completedPomodoros}</strong>
             <span>Completados hoy</span>
           </div>
         </div>
         <div className="quick-stat">
-          <span className="quick-stat-icon violet">02</span>
           <div>
             <strong>
               {mode === "pomodoro"
@@ -340,7 +338,6 @@ export default function TimerPage() {
           </div>
         </div>
         <div className="quick-stat">
-          <span className="quick-stat-icon green">03</span>
           <div>
             <strong>{mode === "pomodoro" ? totalPlanPomodoros : "Libre"}</strong>
             <span>{mode === "pomodoro" ? "Pomodoros en el plan" : "Sin ciclos"}</span>
@@ -627,7 +624,6 @@ export default function TimerPage() {
           <FocusTasks />
 
           <div className="focus-tip">
-            <span className="focus-tip-icon">✦</span>
             <div>
               <strong>Consejo de enfoque</strong>
               <p>Silencia las notificaciones y define una sola tarea antes de empezar.</p>

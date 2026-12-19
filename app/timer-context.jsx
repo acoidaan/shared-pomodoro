@@ -169,7 +169,7 @@ function playChime() {
 function notify(message) {
   if (typeof Notification === "undefined") return;
   if (Notification.permission === "granted") {
-    new Notification("🍅 shared pomodoro", { body: message });
+    new Notification("Shared Pomodoro", { body: message });
   }
 }
 
@@ -606,7 +606,7 @@ export function TimerProvider({ children }) {
     setSaveNotice("");
 
     if (mode === "timer") {
-      notify("¡Tiempo completado!");
+      notify("Tiempo completado");
       recordSession({ sessionMode: "timer", minutes: sessionMinutes });
       const d = timerMin * 60;
       setRemaining(d);
@@ -623,8 +623,8 @@ export function TimerProvider({ children }) {
         pos % CYCLES_BEFORE_LONG_BREAK === 0 ? "longBreak" : "break";
       notify(
         nextPhase === "longBreak"
-          ? "¡Pomodoro completado! Descanso largo 🎉"
-          : "¡Pomodoro completado! Toca descansar.",
+          ? "Pomodoro completado. Toca el descanso largo"
+          : "Pomodoro completado. Toca descansar",
       );
       setPhase(nextPhase);
       // Los descansos empiezan solos
@@ -635,7 +635,7 @@ export function TimerProvider({ children }) {
       setRunning(true);
     } else if (planPos >= totalPlanPomodoros) {
       // Descanso largo del último ciclo terminado: plan completo
-      notify("🎉 ¡Plan completado! Buen trabajo.");
+      notify("Plan completado. Buen trabajo");
       setPlanDone(true);
       setPlanPos(0);
       setPhase("work");
@@ -644,7 +644,7 @@ export function TimerProvider({ children }) {
       setTotal(d);
     } else {
       // Fin de descanso: el siguiente pomodoro empieza solo
-      notify("Descanso terminado. ¡A por el siguiente pomodoro!");
+      notify("Descanso terminado. Empieza el siguiente pomodoro");
       setPhase("work");
       const d = workMin * 60;
       setRemaining(d);

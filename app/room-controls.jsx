@@ -102,7 +102,7 @@ export function RoomLauncher() {
         </div>
       ) : (
         <div className="room-setup-state">
-          <span>Backend pendiente</span>
+          <span>Salas sin conectar</span>
           <p>La interfaz está preparada; falta conectar el proyecto gratuito de Firebase.</p>
         </div>
       )}

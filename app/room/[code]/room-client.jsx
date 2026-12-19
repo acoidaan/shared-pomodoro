@@ -16,7 +16,7 @@ function RoomContent() {
       <div className="room-gate card">
         <span className="room-gate-mark">01</span>
         <span className="eyebrow">Configuración necesaria</span>
-        <h1>La sala está lista para conectarse.</h1>
+        <h1>La sala está lista para conectarse</h1>
         <p>
           Falta añadir las credenciales gratuitas de Firebase para activar salas,
           usuarios y sincronización en tiempo real.
@@ -44,7 +44,7 @@ function RoomContent() {
       <div className="room-gate card">
         <span className="room-gate-mark error">!</span>
         <span className="eyebrow">No hemos podido entrar</span>
-        <h1>Esta sala no está disponible.</h1>
+        <h1>Esta sala no está disponible</h1>
         <p>{roomSession.error}</p>
         <Link href="/" className="btn btn-primary">
           Volver al inicio

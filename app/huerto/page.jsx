@@ -230,21 +230,21 @@ export default function GardenPage() {
         </span>
       </div>
 
-      {error && <div className="banner">⚠️ {error}</div>}
+      {error && <div className="banner">{error}</div>}
 
       {!gardens && !error && <p className="empty-state">Regando…</p>}
 
       {gardens && gardens.length === 0 && (
         <p className="empty-state">
-          El huerto está vacío. ¡Completa tu primera sesión y empieza a
-          cultivar! 🌱
+          El huerto está vacío. Completa tu primera sesión y empezará a
+          crecer el primer tomate.
         </p>
       )}
 
       {gardens && gardens.length > 0 && (
         <>
           <div className="garden-group-summary">
-            Cosecha del grupo: <strong>{groupTomatoes} 🍅</strong> ·{" "}
+            Cosecha del grupo: <strong>{groupTomatoes} {groupTomatoes === 1 ? "tomate" : "tomates"}</strong> ·{" "}
             {formatMinutes(groupMinutes)} de enfoque entre todos
           </div>
 
@@ -267,7 +267,7 @@ export default function GardenPage() {
                       {isMe && <small> (tú)</small>}
                     </span>
                     <span className="garden-count">
-                      {g.tomatoes} 🍅 · {formatMinutes(g.minutes)}
+                      {g.tomatoes} {g.tomatoes === 1 ? "tomate" : "tomates"} · {formatMinutes(g.minutes)}
                     </span>
                   </div>
 
@@ -297,8 +297,7 @@ export default function GardenPage() {
                       />
                     </div>
                     <span className="garden-progress-label">
-                      {g.rest}/{MIN_PER_TOMATO} min — planta {stage.label}{" "}
-                      {stage.emoji}
+                      {g.rest}/{MIN_PER_TOMATO} min — planta {stage.label}
                     </span>
                   </div>
                 </div>
