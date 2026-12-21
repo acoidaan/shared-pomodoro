@@ -12,9 +12,11 @@ import {
 import { saveSession } from "../lib/sessions";
 
 export const CYCLES_BEFORE_LONG_BREAK = 4;
+export const MAX_TIMER_MIN = 24 * 60;
 
 export function formatTime(totalSeconds) {
   const s = Math.max(0, Math.round(totalSeconds));
+  if (s >= 3600) return formatElapsed(s);
   const m = Math.floor(s / 60);
   const r = s % 60;
   return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
@@ -328,7 +330,7 @@ export function TimerProvider({ children }) {
       setWorkMin(clampNumber(stored.workMin, 1, 180, 25));
       setBreakMin(clampNumber(stored.breakMin, 1, 180, 5));
       setLongBreakMin(clampNumber(stored.longBreakMin, 1, 180, 15));
-      setTimerMin(clampNumber(stored.timerMin, 1, 180, 30));
+      setTimerMin(clampNumber(stored.timerMin, 1, MAX_TIMER_MIN, 30));
       setCycles(clampNumber(stored.cycles, 1, 8, 1));
       setPhase(
         ["work", "break", "longBreak"].includes(stored.phase)

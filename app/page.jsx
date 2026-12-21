@@ -12,6 +12,7 @@ import {
   CYCLES_BEFORE_LONG_BREAK,
   formatElapsed,
   formatTime,
+  MAX_TIMER_MIN,
   useTimer,
 } from "./timer-context";
 
@@ -51,6 +52,49 @@ function Stepper({
       </div>
     </div>
   );
+}
+
+// Los minutos pueden pasar de 59 o bajar de 0: el total se reparte solo en horas.
+function DurationInput({ value, onChange }) {
+  const h = Math.floor(value / 60);
+  const m = value % 60;
+  const set = (nh, nm) =>
+    onChange(Math.min(MAX_TIMER_MIN, Math.max(1, nh * 60 + nm)));
+  return (
+    <div className="stepper-card">
+      <span className="stepper-label">Duración personalizada</span>
+      <div className="duration-input">
+        <label>
+          <input
+            type="number"
+            inputMode="numeric"
+            min="0"
+            max={MAX_TIMER_MIN / 60}
+            value={h}
+            aria-label="Horas"
+            onChange={(e) => set(Number(e.target.value) || 0, m)}
+          />
+          <small>h</small>
+        </label>
+        <span aria-hidden="true">:</span>
+        <label>
+          <input
+            type="number"
+            inputMode="numeric"
+            value={m}
+            aria-label="Minutos"
+            onChange={(e) => set(h, Number(e.target.value) || 0)}
+          />
+          <small>min</small>
+        </label>
+      </div>
+    </div>
+  );
+}
+
+function formatMinutes(min) {
+  if (min < 60) return `${min} min`;
+  return min % 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min / 60} h`;
 }
 
 function PlayIcon() {
@@ -332,7 +376,7 @@ export default function TimerPage() {
                 ? `${workMin} min`
                 : isStopwatch
                   ? `${Math.floor(elapsed / 60)} min`
-                  : `${timerMin} min`}
+                  : formatMinutes(timerMin)}
             </strong>
             <span>{isStopwatch ? "Tiempo acumulado" : "Duración actual"}</span>
           </div>
@@ -560,13 +604,7 @@ export default function TimerPage() {
                   />
                 </>
               ) : mode === "timer" ? (
-                <Stepper
-                  label="Duración personalizada"
-                  value={timerMin}
-                  onChange={setTimerMin}
-                  step={5}
-                  min={5}
-                />
+                <DurationInput value={timerMin} onChange={setTimerMin} />
               ) : (
                 <div className="stepper-card">
                   <span className="stepper-label">Cronómetro libre</span>
