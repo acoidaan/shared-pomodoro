@@ -493,48 +493,6 @@ a {
   color: var(--text-dim);
 }
 
-.duration-input {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  font-size: 1.35rem;
-  font-weight: 600;
-}
-
-.duration-input label {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.duration-input input {
-  width: 3.2ch;
-  padding: 4px 2px;
-  text-align: center;
-  font: inherit;
-  font-variant-numeric: tabular-nums;
-  color: var(--text);
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  -moz-appearance: textfield;
-}
-
-.duration-input input::-webkit-inner-spin-button,
-.duration-input input::-webkit-outer-spin-button {
-  -webkit-appearance: none;
-}
-
-.duration-input input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
-.duration-input small {
-  font-size: 0.65rem;
-  color: var(--text-dim);
-}
-
 .cycles-info {
   color: var(--text-dim);
   font-size: 0.9rem;
@@ -4593,4 +4551,93 @@ table.leaderboard,
 .room-launcher,
 .room-toolbar {
   padding: 16px 20px;
+}
+
+/* Duración personalizada: mismos dígitos serif que el anillo */
+.duration-card {
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+}
+
+.duration-card .stepper-label {
+  min-height: 0;
+}
+
+.duration-input {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 16px;
+}
+
+.duration-field {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  cursor: text;
+}
+
+.duration-field input {
+  width: 2.2ch;
+  padding: 0 0 4px;
+  border: 0;
+  border-bottom: 1px solid rgba(244, 226, 201, 0.14);
+  border-radius: 0;
+  color: #f5eadc;
+  background: transparent;
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  font-size: 2.5rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-align: center;
+  -moz-appearance: textfield;
+  appearance: textfield;
+  transition: border-color 0.15s;
+}
+
+.duration-field input::-webkit-inner-spin-button,
+.duration-field input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.duration-field input:hover {
+  border-bottom-color: rgba(244, 226, 201, 0.28);
+}
+
+.duration-field input:focus {
+  outline: none;
+  border-bottom-color: var(--accent);
+}
+
+.duration-field span {
+  color: var(--text-dim);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.duration-hint {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  color: #8e8478;
+  font-size: 0.7rem;
+}
+
+.duration-hint kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid rgba(244, 226, 201, 0.12);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  color: #c9bdaf;
+  background: rgba(12, 10, 8, 0.14);
+  font: inherit;
+  font-size: 0.65rem;
 }
