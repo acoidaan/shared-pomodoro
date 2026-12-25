@@ -17,6 +17,10 @@ El estado del reloj se recuerda en el navegador: tras una recarga sigue en
 marcha y, si cierras la pestaña un rato, al volver lo encuentras en pausa donde
 lo dejaste. La barra espaciadora empieza o pausa la sesión.
 
+Un enlace puede traer la tarea y la duración ya puestas:
+`/#tarea=Complejos&min=50&descanso=10`. Si hay un reloj a medias o estás en una
+sala, solo se añade la tarea.
+
 Los cambios de cada versión están en [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Stack

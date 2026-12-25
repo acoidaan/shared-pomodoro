@@ -4,6 +4,15 @@ Cambios notables del proyecto, del más reciente al más antiguo. Cada entrada
 explica qué cambia para quien usa la app y, si hace falta, cómo funciona por
 dentro.
 
+## 2026-12-25 — Abrir con una tarea ya puesta
+
+### Añadido
+
+- Un enlace como `/#tarea=Complejos&min=50&descanso=10` abre el pomodoro con la
+  tarea en la lista y la duración elegida. Sirve para lanzar sesiones desde un
+  plan de estudio. Si hay un reloj a medias o estás en una sala, solo se añade
+  la tarea.
+
 ## 2026-12-19 — Pulido visual (unslop)
 
 Pulido en toda la app para quitar los rasgos típicos de interfaz generada por

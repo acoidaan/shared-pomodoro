@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { readActiveRoomCode } from "../lib/activeRoom";
 import { saveSession } from "../lib/sessions";
 
 export const CYCLES_BEFORE_LONG_BREAK = 4;
@@ -410,6 +411,44 @@ export function TimerProvider({ children }) {
     setTotal(d);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [durationForPhase, phase, timerRestored]);
+
+  // Enlace desde fuera (p. ej. el plan de estudio): /#tarea=Complejos&min=50&descanso=10
+  // Va antes del efecto que guarda el reloj para leer el estado aún sin pisar.
+  useEffect(() => {
+    if (!timerRestored) return;
+    const link = new URLSearchParams(window.location.hash.slice(1));
+    const text = (link.get("tarea") || "").trim().slice(0, 100);
+    if (!text) return;
+    window.history.replaceState(
+      window.history.state,
+      "",
+      window.location.pathname + window.location.search,
+    );
+    updateTasks((current) => {
+      if (current.some((task) => task.text === text && !task.done)) return current;
+      // Con la lista llena se quita una completada, nunca una pendiente.
+      const spare =
+        current.length < 12 ? -1 : current.findLastIndex((task) => task.done);
+      if (current.length >= 12 && spare < 0) return current;
+      return [
+        { id: `${Date.now()}-${Math.random()}`, text, done: false },
+        ...current.filter((_, index) => index !== spare),
+      ];
+    });
+    // Un reloj empezado, o el de una sala, no se toca: solo se añade la tarea.
+    const stored = readStoredTimerState();
+    const idle =
+      !stored ||
+      (!stored.running &&
+        (stored.mode === "stopwatch"
+          ? !(stored.elapsed > 0)
+          : !(stored.remaining < stored.total)));
+    if (!idle || readActiveRoomCode()) return;
+    setMode("pomodoro");
+    setPhase("work");
+    setWorkMin(clampNumber(link.get("min") || 25, 1, 180, 25));
+    setBreakMin(clampNumber(link.get("descanso") || 5, 1, 180, 5));
+  }, [timerRestored, updateTasks]);
 
   // Guardar el estado del reloj en este navegador. No se escribe en cada tick:
   // basta con los cambios estructurales y con el momento de cerrar la página,
