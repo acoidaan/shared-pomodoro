@@ -4641,3 +4641,62 @@ table.leaderboard,
   font: inherit;
   font-size: 0.65rem;
 }
+
+/* ---------- Alarma ---------- */
+
+.sound-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.sound-toggle {
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.sound-toggle input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+
+.sound-toggle span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sound-toggle strong {
+  font-size: 0.74rem;
+  font-weight: 500;
+}
+
+.sound-toggle small {
+  color: var(--text-dim);
+  font-size: 0.64rem;
+}
+
+.sound-setting .btn {
+  min-height: 32px;
+  padding: 6px 12px;
+  font-size: 0.68rem;
+}
+
+.sound-blocked {
+  margin-top: 8px;
+  padding: 6px 12px;
+  border: 1px solid rgba(216, 132, 105, 0.3);
+  border-radius: 10px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  font: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+}

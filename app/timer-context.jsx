@@ -97,75 +97,128 @@ export function sharedElapsedSeconds(sharedTimer, now = Date.now()) {
   return Math.max(0, Number(sharedTimer.elapsed) || 0);
 }
 
-// Un único AudioContext compartido, desbloqueado con el click de "Empezar".
-// Si se creara en el momento de terminar el periodo, el navegador lo
-// bloquearía por la política de autoplay y no sonaría nada.
+// Un único AudioContext compartido. Los navegadores solo dejan sonar audio
+// después de que la persona haya interactuado con la página, así que se
+// desbloquea con cualquier clic o tecla (no solo con "Empezar"): si el reloj
+// lo arranca otra persona de la sala, o vuelve en marcha tras recargar,
+// también sonará en cuanto hayas tocado la página.
 let audioCtx = null;
+const audioStateListeners = new Set();
+
+function notifyAudioState() {
+  const state = audioCtx ? audioCtx.state : "closed";
+  audioStateListeners.forEach((listener) => listener(state));
+}
 
 function unlockAudio() {
   try {
     if (!audioCtx) {
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      audioCtx.onstatechange = notifyAudioState;
     }
-    if (audioCtx.state === "suspended") audioCtx.resume();
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume().then(notifyAudioState).catch(() => {});
+    }
+    notifyAudioState();
   } catch {
     audioCtx = null;
   }
+}
+
+// Construye la campana empezando en `startAt` (segundos del reloj de audio).
+// Devuelve el nodo maestro para poder cancelarla si aún no ha sonado.
+function buildChime(startAt) {
+  const master = audioCtx.createGain();
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = "lowpass";
+  filter.frequency.setValueAtTime(2400, startAt);
+  filter.Q.setValueAtTime(0.7, startAt);
+  master.gain.setValueAtTime(0.8, startAt);
+  filter.connect(master);
+  master.connect(audioCtx.destination);
+
+  // Tres campanas cálidas, repetidas dos veces para que se oiga aunque
+  // estés con música o lejos del ordenador.
+  const phrase = [
+    { frequency: 392, delay: 0, volume: 0.34 },
+    { frequency: 523.25, delay: 0.3, volume: 0.28 },
+    { frequency: 659.25, delay: 0.62, volume: 0.24 },
+  ];
+  const notes = [
+    ...phrase,
+    ...phrase.map((note) => ({ ...note, delay: note.delay + 1.7 })),
+  ];
+
+  notes.forEach(({ frequency, delay, volume }) => {
+    const noteStart = startAt + delay;
+    const noteStop = noteStart + 1.9;
+    const bellGain = audioCtx.createGain();
+    bellGain.gain.setValueAtTime(0.0001, noteStart);
+    bellGain.gain.exponentialRampToValueAtTime(volume, noteStart + 0.03);
+    bellGain.gain.exponentialRampToValueAtTime(0.0001, noteStop);
+    bellGain.connect(filter);
+
+    const fundamental = audioCtx.createOscillator();
+    fundamental.type = "sine";
+    fundamental.frequency.setValueAtTime(frequency, noteStart);
+    fundamental.connect(bellGain);
+
+    const overtone = audioCtx.createOscillator();
+    const overtoneGain = audioCtx.createGain();
+    overtone.type = "sine";
+    overtone.frequency.setValueAtTime(frequency * 2.01, noteStart);
+    overtoneGain.gain.setValueAtTime(0.25, noteStart);
+    overtoneGain.gain.exponentialRampToValueAtTime(0.0001, noteStart + 1);
+    overtone.connect(overtoneGain);
+    overtoneGain.connect(bellGain);
+
+    fundamental.start(noteStart);
+    overtone.start(noteStart);
+    fundamental.stop(noteStop);
+    overtone.stop(noteStop);
+  });
+
+  return master;
 }
 
 function playChime() {
   try {
     unlockAudio();
     if (!audioCtx) return;
-
-    const now = audioCtx.currentTime;
-    const master = audioCtx.createGain();
-    const filter = audioCtx.createBiquadFilter();
-    filter.type = "lowpass";
-    filter.frequency.setValueAtTime(1800, now);
-    filter.Q.setValueAtTime(0.7, now);
-    master.gain.setValueAtTime(0.72, now);
-    filter.connect(master);
-    master.connect(audioCtx.destination);
-
-    // Tres campanas suaves y cálidas, con espacio entre ellas y cola larga.
-    const notes = [
-      { frequency: 392, delay: 0, volume: 0.11 },
-      { frequency: 523.25, delay: 0.34, volume: 0.09 },
-      { frequency: 659.25, delay: 0.72, volume: 0.075 },
-    ];
-
-    notes.forEach(({ frequency, delay, volume }) => {
-      const startAt = now + delay;
-      const stopAt = startAt + 2.1;
-      const bellGain = audioCtx.createGain();
-      bellGain.gain.setValueAtTime(0.0001, startAt);
-      bellGain.gain.exponentialRampToValueAtTime(volume, startAt + 0.045);
-      bellGain.gain.exponentialRampToValueAtTime(0.0001, stopAt);
-      bellGain.connect(filter);
-
-      const fundamental = audioCtx.createOscillator();
-      fundamental.type = "sine";
-      fundamental.frequency.setValueAtTime(frequency, startAt);
-      fundamental.detune.setValueAtTime(-3, startAt);
-      fundamental.connect(bellGain);
-
-      const overtone = audioCtx.createOscillator();
-      const overtoneGain = audioCtx.createGain();
-      overtone.type = "sine";
-      overtone.frequency.setValueAtTime(frequency * 2.01, startAt);
-      overtoneGain.gain.setValueAtTime(0.18, startAt);
-      overtoneGain.gain.exponentialRampToValueAtTime(0.0001, startAt + 1.15);
-      overtone.connect(overtoneGain);
-      overtoneGain.connect(bellGain);
-
-      fundamental.start(startAt);
-      overtone.start(startAt);
-      fundamental.stop(stopAt);
-      overtone.stop(stopAt);
-    });
+    buildChime(audioCtx.currentTime + 0.02);
   } catch {
     // sin sonido si el navegador lo bloquea
+  }
+}
+
+// Programa la campana para el instante `atMs` (reloj del sistema) en el reloj
+// de audio, que sigue siendo preciso aunque el navegador ralentice los
+// temporizadores de las pestañas en segundo plano. Devuelve null si el audio
+// aún no está desbloqueado (entonces sonará al completar la fase).
+function scheduleChime(atMs) {
+  try {
+    if (!audioCtx || audioCtx.state !== "running") return null;
+    const delay = (atMs - Date.now()) / 1000;
+    if (delay <= 0.05) return null;
+    const startAt = audioCtx.currentTime + delay;
+    return { atMs, startAt, master: buildChime(startAt) };
+  } catch {
+    return null;
+  }
+}
+
+function chimeHasStarted(scheduled) {
+  return Boolean(
+    scheduled && audioCtx && audioCtx.currentTime >= scheduled.startAt - 0.5,
+  );
+}
+
+function cancelPendingChime(scheduled) {
+  if (!scheduled || chimeHasStarted(scheduled)) return;
+  try {
+    scheduled.master.disconnect();
+  } catch {
+    // ya desconectada
   }
 }
 
@@ -212,6 +265,11 @@ export function TimerProvider({ children }) {
   const [tasks, setTasks] = useState([]);
 
   const endAtRef = useRef(null);
+  // Copia en estado de endAtRef, para reprogramar la campana cuando cambia.
+  const [endsAtMs, setEndsAtMs] = useState(null);
+  const scheduledChimeRef = useRef(null);
+  const [soundEnabled, setSoundEnabledState] = useState(true);
+  const [audioState, setAudioState] = useState("closed");
   const startAtRef = useRef(null); // ancla del cronómetro
   const intervalRef = useRef(null);
   const sharedSyncRef = useRef(false);
@@ -241,11 +299,45 @@ export function TimerProvider({ children }) {
   useEffect(() => {
     if (process.env.NODE_ENV !== "development") return;
     window.__ffPhase = () => {
-      if (endAtRef.current) endAtRef.current = Date.now() + 2000;
+      if (endAtRef.current) setEndAt(Date.now() + 2000);
     };
     return () => {
       delete window.__ffPhase;
     };
+  }, []);
+
+  const setEndAt = useCallback((value) => {
+    endAtRef.current = value;
+    setEndsAtMs(value);
+  }, []);
+
+  // Preferencia de sonido y desbloqueo del audio con cualquier interacción.
+  useEffect(() => {
+    setSoundEnabledState(
+      localStorage.getItem("shared-pomodoro-sound") !== "off",
+    );
+    audioStateListeners.add(setAudioState);
+    const unlock = () => unlockAudio();
+    const events = ["pointerdown", "keydown", "touchend"];
+    events.forEach((type) =>
+      window.addEventListener(type, unlock, { capture: true, passive: true }),
+    );
+    return () => {
+      audioStateListeners.delete(setAudioState);
+      events.forEach((type) =>
+        window.removeEventListener(type, unlock, { capture: true }),
+      );
+    };
+  }, []);
+
+  const setSoundEnabled = useCallback((enabled) => {
+    setSoundEnabledState(enabled);
+    localStorage.setItem("shared-pomodoro-sound", enabled ? "on" : "off");
+    if (enabled) unlockAudio();
+  }, []);
+
+  const testSound = useCallback(() => {
+    playChime();
   }, []);
 
   const setName = useCallback((newName) => {
@@ -394,7 +486,7 @@ export function TimerProvider({ children }) {
         // Recarga rápida, o una fase que ya había acabado con la pestaña
         // abierta: sigue corriendo (y se completa en el primer tick).
         if (recent || leftAtClose <= 0) {
-          endAtRef.current = endsAt;
+          setEndAt(endsAt);
           setRemaining(Math.max(0, (endsAt - now) / 1000));
           setRunning(true);
         } else {
@@ -634,7 +726,14 @@ export function TimerProvider({ children }) {
 
   const handleComplete = useCallback(() => {
     setRunning(false);
-    playChime();
+    // Si la campana ya estaba programada en el reloj de audio, ya está
+    // sonando; si no (audio bloqueado o pestaña congelada), suena ahora.
+    const scheduled = scheduledChimeRef.current;
+    scheduledChimeRef.current = null;
+    if (!chimeHasStarted(scheduled)) {
+      cancelPendingChime(scheduled);
+      if (soundEnabled) playChime();
+    }
 
     // Minutos reales de la sesión (importante al unirse al pomodoro de otro,
     // que puede durar distinto que tus propios ajustes). Se descuenta lo que
@@ -672,7 +771,7 @@ export function TimerProvider({ children }) {
       const d = nextPhase === "longBreak" ? longBreakMin * 60 : breakMin * 60;
       setRemaining(d);
       setTotal(d);
-      endAtRef.current = Date.now() + d * 1000;
+      setEndAt(Date.now() + d * 1000);
       setRunning(true);
     } else if (planPos >= totalPlanPomodoros) {
       // Descanso largo del último ciclo terminado: plan completo
@@ -690,7 +789,7 @@ export function TimerProvider({ children }) {
       const d = workMin * 60;
       setRemaining(d);
       setTotal(d);
-      endAtRef.current = Date.now() + d * 1000;
+      setEndAt(Date.now() + d * 1000);
       setRunning(true);
     }
   }, [
@@ -698,6 +797,7 @@ export function TimerProvider({ children }) {
     phase,
     total,
     savedSeconds,
+    soundEnabled,
     recordSession,
     timerMin,
     workMin,
@@ -707,6 +807,26 @@ export function TimerProvider({ children }) {
     planPos,
     totalPlanPomodoros,
   ]);
+
+  // Programar la campana del final de la fase en el reloj de audio. Se vuelve
+  // a programar si cambia el final (pausa, reinicio, otra persona de la sala)
+  // o cuando el audio pasa a estar desbloqueado.
+  useEffect(() => {
+    if (!soundEnabled || !running || mode === "stopwatch" || !endsAtMs) return;
+    if (audioState !== "running") return;
+    const scheduled = scheduleChime(endsAtMs);
+    scheduledChimeRef.current = scheduled;
+    return () => {
+      cancelPendingChime(scheduled);
+      if (scheduledChimeRef.current === scheduled) {
+        scheduledChimeRef.current = null;
+      }
+    };
+  }, [soundEnabled, running, mode, endsAtMs, audioState]);
+
+  // El navegador está bloqueando el sonido de un reloj en marcha.
+  const soundBlocked =
+    soundEnabled && running && mode !== "stopwatch" && audioState !== "running";
 
   // Bucle del temporizador basado en timestamps (no se desincroniza si la pestaña se duerme)
   useEffect(() => {
@@ -754,7 +874,7 @@ export function TimerProvider({ children }) {
     if (mode === "stopwatch") {
       startAtRef.current = Date.now() - elapsed * 1000;
     } else {
-      endAtRef.current = Date.now() + remaining * 1000;
+      setEndAt(Date.now() + remaining * 1000);
     }
     setRunning(true);
   }, [name, mode, elapsed, remaining]);
@@ -831,7 +951,7 @@ export function TimerProvider({ children }) {
     const d = workMin * 60;
     setRemaining(d);
     setTotal(d);
-    endAtRef.current = Date.now() + d * 1000;
+    setEndAt(Date.now() + d * 1000);
     setRunning(true);
   }, [mode, phase, workMin, planPos, totalPlanPomodoros]);
 
@@ -894,8 +1014,7 @@ export function TimerProvider({ children }) {
     setTotal(nextTotal);
     setRemaining(nextRemaining);
     setElapsed(nextElapsed);
-    endAtRef.current =
-      nextRunning && !isStopwatch ? Number(sharedTimer.endsAt) : null;
+    setEndAt(nextRunning && !isStopwatch ? Number(sharedTimer.endsAt) : null);
     startAtRef.current =
       nextRunning && isStopwatch ? Number(sharedTimer.startedAt) : null;
     setRunning(nextRunning && (isStopwatch || nextRemaining > 0));
@@ -947,6 +1066,10 @@ export function TimerProvider({ children }) {
     saveProgress,
     skipPhase,
     switchMode,
+    soundEnabled,
+    setSoundEnabled,
+    soundBlocked,
+    testSound,
   };
 
   return (

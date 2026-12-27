@@ -4,6 +4,34 @@ Cambios notables del proyecto, del más reciente al más antiguo. Cada entrada
 explica qué cambia para quien usa la app y, si hace falta, cómo funciona por
 dentro.
 
+## 2026-12-27 — La alarma vuelve a sonar
+
+### Arreglado
+
+- **La alarma no sonaba** al terminar una fase en varios casos:
+  - El navegador solo deja sonar audio después de interactuar con la página,
+    y el audio solo se activaba al pulsar «Empezar». Si el reloj lo arrancaba
+    otra persona de la sala, o volvía en marcha tras recargar, el navegador
+    silenciaba la alarma. Ahora el sonido se activa con cualquier clic o tecla
+    en la página.
+  - Con la pestaña en segundo plano, Chrome ralentiza los temporizadores y la
+    alarma podía llegar hasta un minuto tarde. Ahora se programa por
+    adelantado en el reloj de audio del navegador, que no se ralentiza.
+    Si se pausa, se reinicia o cambia el reloj de la sala, se reprograma.
+    Si por lo que sea no llegó a sonar, suena al completar la fase.
+- **Más audible**: la campana es más fuerte y repite la melodía dos veces.
+
+### Añadido
+
+- Ajuste **«Alarma al terminar cada fase»** en el panel de configuración, con
+  botón **«Probar»**. La preferencia se guarda en el navegador.
+- Aviso bajo el reloj cuando el navegador está silenciando la alarma de un
+  reloj en marcha; con tocar la página se activa.
+
+### Archivos
+
+- `app/timer-context.jsx`, `app/page.jsx`, `app/globals.css`.
+
 ## 2026-12-25 — Abrir con una tarea ya puesta
 
 ### Añadido

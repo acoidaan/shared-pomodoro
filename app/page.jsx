@@ -175,6 +175,10 @@ export default function TimerPage() {
     saveProgress,
     skipPhase,
     switchMode,
+    soundEnabled,
+    setSoundEnabled,
+    soundBlocked,
+    testSound,
   } = useTimer();
   const roomSession = useRoom();
   const controlsLocked = Boolean(roomSession && !roomSession.canControl);
@@ -539,6 +543,11 @@ export default function TimerPage() {
                 <strong>{finishAt}</strong>
               </p>
             )}
+            {soundBlocked && (
+              <button type="button" className="sound-blocked" onClick={testSound}>
+                El navegador ha silenciado la alarma. Toca aquí para activarla
+              </button>
+            )}
             {saveError && <p className="save-error">{saveError}</p>}
           </div>
         </section>
@@ -661,6 +670,28 @@ export default function TimerPage() {
               </p>
             </div>
           )}
+
+          <div className="sound-setting">
+            <label className="sound-toggle">
+              <input
+                type="checkbox"
+                checked={soundEnabled}
+                onChange={(event) => setSoundEnabled(event.target.checked)}
+              />
+              <span>
+                <strong>Alarma al terminar cada fase</strong>
+                <small>Suena aunque la pestaña esté en segundo plano</small>
+              </span>
+            </label>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={testSound}
+              disabled={!soundEnabled}
+            >
+              Probar
+            </button>
+          </div>
 
           <FocusTasks />
 
