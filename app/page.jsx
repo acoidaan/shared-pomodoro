@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { avatarColor } from "../lib/avatar";
 import { formatMinutes } from "../lib/format";
 import FocusTasks from "./focus-tasks";
@@ -34,6 +34,12 @@ const STICKER_SPOTS = [
   [70, 74, 6],
   [27, 41, -12],
 ];
+
+// Lo que se lee al pasar por una pegatina.
+function currentTask(tasks) {
+  if (!Array.isArray(tasks) || tasks.length === 0) return "Sin tareas apuntadas";
+  return tasks.find((task) => !task.done)?.text || "Todas sus tareas hechas";
+}
 
 function clockAt(ms) {
   return new Date(ms).toLocaleTimeString("es-ES", {
@@ -224,6 +230,67 @@ function Vine({ blocks, label }) {
   );
 }
 
+// El reloj a pantalla completa. Donde el navegador no lo permite (iPhone), ocupa
+// igualmente toda la ventana.
+function useFullscreen(keepAwake) {
+  const [full, setFull] = useState(false);
+
+  const toggle = useCallback(() => {
+    setFull(!full);
+    if (!full) document.documentElement.requestFullscreen?.().catch(() => {});
+    else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  }, [full]);
+
+  useEffect(() => {
+    const onChange = () => !document.fullscreenElement && setFull(false);
+    const onKeyDown = (event) => {
+      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.target.closest?.("input, textarea") || document.querySelector("dialog[open]")) return;
+      if (event.key === "f" || event.key === "F" || (full && event.key === "Escape")) toggle();
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("fullscreenchange", onChange);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [full, toggle]);
+
+  useEffect(
+    () => () => {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    },
+    [],
+  );
+
+  // Con el reloj en marcha, que no se apague la pantalla. El navegador suelta
+  // el bloqueo al ocultar la pestaña: se vuelve a pedir al regresar.
+  useEffect(() => {
+    if (!full || !keepAwake || !navigator.wakeLock) return;
+    let lock = null;
+    let active = true;
+    const request = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const next = await navigator.wakeLock.request("screen");
+        if (active) lock = next;
+        else next.release();
+      } catch {
+        // batería baja o sin permiso: la pantalla se apagará como siempre
+      }
+    };
+    request();
+    document.addEventListener("visibilitychange", request);
+    return () => {
+      active = false;
+      lock?.release();
+      document.removeEventListener("visibilitychange", request);
+    };
+  }, [full, keepAwake]);
+
+  return [full, toggle];
+}
+
 export default function TimerPage() {
   const timer = useTimer();
   const {
@@ -266,6 +333,7 @@ export default function TimerPage() {
   const [editingName, setEditingName] = useState(false);
   const [discard, setDiscard] = useState(null);
   const firstHarvest = useRef(harvests);
+  const [full, toggleFull] = useFullscreen(running);
 
   const controlsLocked = Boolean(roomSession && !roomSession.canControl);
   const isStopwatch = mode === "stopwatch";
@@ -366,7 +434,7 @@ export default function TimerPage() {
   const people = roomSession?.members.length
     ? roomSession.members
     : name.trim()
-      ? [{ id: "me", name }]
+      ? [{ id: "me", name, tasks }]
       : [];
   const nextTask = tasks.find((task) => !task.done);
   // La hora solo se calcula ya en el navegador, para no chocar con el servidor.
@@ -404,7 +472,7 @@ export default function TimerPage() {
       )}
 
       <section
-        className={`stage ${isBreak ? "is-break" : ""} ${running ? "is-running" : ""}`}
+        className={`stage ${isBreak ? "is-break" : ""} ${running ? "is-running" : ""} ${full ? "is-full" : ""}`}
         aria-label="Reloj"
       >
         <Vine
@@ -415,6 +483,16 @@ export default function TimerPage() {
               : `${phaseName}, ${Math.round(progress * 100)} %`
           }
         />
+
+        <button
+          type="button"
+          className="icon-button stage-expand"
+          onClick={toggleFull}
+          aria-label={full ? "Salir de pantalla completa" : "Pantalla completa"}
+          title={full ? "Salir de pantalla completa (Esc)" : "Pantalla completa (F)"}
+        >
+          <Icon name={full ? "shrink" : "expand"} />
+        </button>
 
         <div className="stage-body">
           <div className="stage-fruit">
@@ -427,14 +505,28 @@ export default function TimerPage() {
               {people.slice(0, STICKER_SPOTS.length).map((person, index) => {
                 const [left, top, turn] = STICKER_SPOTS[index];
                 return (
-                  <Sticker
+                  <button
                     key={person.uid || person.id}
+                    type="button"
                     className="stuck"
-                    name={person.name}
-                    title={person.name}
-                    color={person.color || avatarColor(person.name)}
-                    style={{ left: `${left}%`, top: `${top}%`, "--turn": `${turn}deg` }}
-                  />
+                    aria-label={`${person.name}: ${currentTask(person.tasks)}`}
+                    style={{
+                      left: `${left}%`,
+                      top: `${top}%`,
+                      "--turn": `${turn}deg`,
+                      "--tip": `${left}%`,
+                    }}
+                    onPointerLeave={(event) => event.currentTarget.blur()}
+                  >
+                    <Sticker
+                      name={person.name}
+                      color={person.color || avatarColor(person.name)}
+                    />
+                    <span className="sticker-tip">
+                      <strong>{person.name}</strong>
+                      <span>{currentTask(person.tasks)}</span>
+                    </span>
+                  </button>
                 );
               })}
             </Tomato>
@@ -522,7 +614,7 @@ export default function TimerPage() {
               {(started || planPos > 0) && (
                 <button
                   type="button"
-                  className="btn btn-stage-quiet"
+                  className="btn btn-stage-quiet btn-reset"
                   onClick={() => guard(reset)}
                   title={roomSession ? "Reinicia el reloj para toda la sala" : undefined}
                   disabled={controlsLocked}

@@ -4,6 +4,19 @@ Cambios notables del proyecto, del más reciente al más antiguo. Cada entrada
 explica qué cambia para quien usa la app y, si hace falta, cómo funciona por
 dentro.
 
+## 2026-12-30 — Pantalla completa y tareas en las pegatinas
+
+### Añadido
+
+- Botón en la esquina del reloj, y tecla `F`, para verlo a pantalla completa: solo
+  el tomate, el tiempo, la tarea y los botones. Se sale con `Esc` o con el mismo
+  botón.
+- Mientras el reloj está en marcha a pantalla completa, la pantalla no se apaga.
+- **En qué está cada uno**: al pasar el ratón por una pegatina del tomate, o al
+  tocarla en el móvil, salen el nombre y la tarea que tiene entre manos.
+- En iPhone, donde el navegador no deja ocultar sus barras, el reloj ocupa toda
+  la ventana.
+
 ## 2026-12-30 — El reloj es un tomate
 
 Nueva estética en toda la app y repaso de lo que fallaba. No cambian ni los

@@ -635,6 +635,43 @@ input::placeholder {
   background: var(--stage-break);
 }
 
+.stage-expand {
+  position: absolute;
+  z-index: 1;
+  top: 60px;
+  right: 16px;
+  width: 44px;
+  height: 44px;
+  color: var(--on-stage-2);
+}
+
+.stage-expand:hover {
+  background: var(--stage-veil);
+  color: var(--on-stage);
+}
+
+/* Pantalla completa: solo el reloj */
+.stage.is-full {
+  position: fixed;
+  z-index: 35;
+  inset: 0;
+  min-height: 0;
+  overflow-y: auto;
+  border-radius: 0;
+}
+
+html:has(.stage.is-full) {
+  overflow: hidden;
+}
+
+.stage.is-full .stage-settings {
+  display: none;
+}
+
+.stage.is-full .stage-fruit {
+  width: min(100%, 60svh);
+}
+
 .vine {
   position: relative;
   height: 112px;
@@ -717,15 +754,84 @@ input::placeholder {
 }
 
 .stuck {
-  --d: clamp(36px, 4.6vw, 64px);
   position: absolute;
+  border-radius: 50%;
+  line-height: 0;
   translate: -50% -50%;
   rotate: var(--turn);
   animation: stick 0.55s var(--ease) backwards;
 }
 
+.stuck .sticker {
+  --d: clamp(36px, 4.6vw, 64px);
+  transition: transform 0.35s var(--ease);
+}
+
 .stage-tomato .stuck {
   animation-delay: 0.35s;
+}
+
+.stuck:is(:hover, :focus) {
+  z-index: 1;
+}
+
+.stuck:is(:hover, :focus) .sticker {
+  transform: scale(1.12);
+}
+
+.stage-fruit:has(.stuck:is(:hover, :focus)) {
+  z-index: 2;
+}
+
+/* Quién es y en qué está. Deshace el giro y la escala de la pegatina, y se
+   reparte a los lados según dónde esté pegada para no salirse del móvil. */
+.sticker-tip {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  display: grid;
+  gap: 2px;
+  width: max-content;
+  max-width: 220px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.22);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+  text-align: left;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  translate: calc(-1 * var(--tip)) 0;
+  rotate: calc(-1 * var(--turn));
+  scale: calc(1 / var(--grown, 1));
+  transform-origin: var(--tip) 100%;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  transition:
+    opacity 0.18s var(--ease),
+    transform 0.18s var(--ease),
+    visibility 0.18s;
+}
+
+.sticker-tip strong {
+  font-weight: 600;
+}
+
+.sticker-tip span {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ink-2);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.stuck:is(:hover, :focus) .sticker-tip {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
 }
 
 /* El bloque terminado se desprende de la rama */
@@ -2263,5 +2369,96 @@ body.obs-overlay-route .container {
   .obs-timer {
     border-right: 0;
     border-bottom: 1px solid var(--stage-line);
+  }
+}
+
+/* A pantalla completa todo cabe sin desplazarse */
+.stage.is-full .digits {
+  font-size: min(29vw, 44svh);
+}
+
+.stage.is-full .digits.long {
+  font-size: min(19vw, 36svh);
+}
+
+.stage.is-full .stage-task {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+@media (max-width: 800px), (max-height: 500px) {
+  /* Si entran varios a la vez, los avisos no tapan el reloj */
+  .toast:nth-last-child(n + 3) {
+    display: none;
+  }
+
+  .stage.is-full .stage-task {
+    -webkit-line-clamp: 1;
+  }
+
+  .stage.is-full .btn-reset {
+    display: none;
+  }
+}
+
+@media (max-width: 800px) {
+  .stage.is-full .stage-fruit {
+    width: clamp(120px, 100svh - 510px, 80%);
+  }
+
+  .stage.is-full .digits {
+    font-size: 40vw;
+  }
+
+  .stage.is-full .digits.long {
+    font-size: 26vw;
+  }
+}
+
+/* Móvil tumbado: el tomate al lado del reloj */
+@media (orientation: landscape) and (max-height: 500px) {
+  .stage.is-full .vine {
+    height: 44px;
+  }
+
+  .stage.is-full .vine li {
+    flex-basis: 32px;
+  }
+
+  .stage.is-full .stage-body {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: 24px;
+    padding: 0 16px 12px;
+  }
+
+  .stage.is-full .stage-fruit {
+    justify-self: end;
+    width: min(100%, 60svh);
+  }
+
+  .stage.is-full .digits {
+    font-size: min(27vw, 36svh);
+  }
+
+  .stage.is-full .stage-note {
+    font-size: 0.875rem;
+  }
+
+  .stage.is-full .digits.long {
+    font-size: min(18vw, 38svh);
+  }
+
+  .stage.is-full .controls {
+    margin-top: 8px;
+  }
+
+  .stage.is-full .controls .btn {
+    min-width: 0;
+    min-height: 44px;
+    flex: none;
+    padding: 0 12px;
+    font-size: 1rem;
   }
 }

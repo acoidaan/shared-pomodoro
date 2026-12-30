@@ -21,6 +21,9 @@ lo dejaste. La barra espaciadora empieza o pausa la sesión.
 avisos. Los ritmos 25/5, 50/10 y 90/20 están a un toque, y cualquier duración se
 puede escribir.
 
+El botón de la esquina del reloj, o la tecla `F`, lo pone a pantalla completa. Con
+el reloj en marcha la pantalla no se apaga. Se sale con `Esc`.
+
 Cada persona elige su tema (Caja, Invernadero, Noche o Amarillo) con el botón de
 la paleta. Se guarda en su navegador y no cambia el de los demás.
 
@@ -165,7 +168,8 @@ node tests/fallos.mjs http://localhost:3000
 - Cualquier participante puede iniciar, pausar y ajustar el temporizador.
 - Todos reciben el mismo estado y la misma hora de finalización.
 - Cada participante conserva su color pastel y solo edita su propia lista.
-- Las listas de enfoque se muestran al resto en tiempo real.
+- Las listas de enfoque se muestran al resto en tiempo real. Al pasar por la
+  pegatina de alguien en el tomate se ve su tarea actual.
 - Las salas caducan después de siete días sin actividad del temporizador compartido.
 - El anfitrión puede cerrarlas manualmente y borrar sus datos compartidos.
 

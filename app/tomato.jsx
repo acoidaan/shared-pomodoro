@@ -19,8 +19,9 @@ const CALYX =
 
 export function Tomato({ ripe = 1, size = 1, children, className = "", ...props }) {
   const id = useId();
+  const scale = 0.28 + size * 0.72;
   const grown =
-    size < 1 ? { transform: `scale(${0.28 + size * 0.72})` } : undefined;
+    size < 1 ? { transform: `scale(${scale})`, "--grown": scale } : undefined;
   const edge = 100 - Math.min(1, Math.max(0, ripe)) * 118;
   return (
     <span className={`tomato ${className}`} {...props}>
