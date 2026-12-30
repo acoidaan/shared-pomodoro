@@ -1,37 +1,44 @@
+import { Bricolage_Grotesque, Instrument_Sans } from "next/font/google";
 import "./globals.css";
+import { DEFAULT_THEME, THEME_SCRIPT } from "../lib/themes";
+import { RoomProvider } from "./room-context";
 import { TimerProvider } from "./timer-context";
 import { ToastProvider } from "./toast-context";
-import HeaderTimer from "./header-timer";
+import SiteHeader from "./site-header";
 import { RecentRoomsWatcher } from "./room-card";
-import SiteLogo from "./site-logo";
-import SiteNav from "./site-nav";
+
+const display = Bricolage_Grotesque({
+  subsets: ["latin"],
+  axes: ["wdth", "opsz"],
+  variable: "--font-display",
+});
+const text = Instrument_Sans({ subsets: ["latin"], variable: "--font-text" });
 
 export const metadata = {
-  title: "Shared Pomodoro — enfócate en compañía",
+  title: "Shared Pomodoro: estudiad a la vez",
   description:
-    "Sesiones de concentración compartidas para avanzar junto a tus amigos.",
+    "Un reloj de pomodoro compartido: todos en la misma sala ven el mismo tiempo y las tareas de cada uno.",
 };
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="es">
+    <html
+      lang="es"
+      className={`${display.variable} ${text.variable}`}
+      data-paleta={DEFAULT_THEME}
+      suppressHydrationWarning
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body>
         <ToastProvider>
           <TimerProvider>
-            <header className="site-header">
-              <div className="header-inner">
-                <SiteLogo />
-                <SiteNav />
-                <div className="header-status">
-                  <HeaderTimer />
-                  <span className="status-indicator">
-                    <span /> En línea
-                  </span>
-                </div>
-              </div>
-            </header>
-            <main className="container">{children}</main>
-            <RecentRoomsWatcher />
+            <RoomProvider>
+              <SiteHeader />
+              <main className="container">{children}</main>
+              <RecentRoomsWatcher />
+            </RoomProvider>
           </TimerProvider>
         </ToastProvider>
       </body>

@@ -3,16 +3,12 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { avatarColor } from "../../lib/avatar";
+import { useActiveRoomCode } from "../../lib/activeRoom";
 import { hasFirebase } from "../../lib/firebaseClient";
+import { formatMinutes } from "../../lib/format";
 import { loadSessions } from "../../lib/sessions";
 import { useTimer } from "../timer-context";
-
-function formatMinutes(min) {
-  if (min < 60) return `${min} min`;
-  const h = Math.floor(min / 60);
-  const m = min % 60;
-  return m === 0 ? `${h} h` : `${h} h ${m} min`;
-}
+import { Sticker, Tomato } from "../tomato";
 
 function sessionLabel(session) {
   if (session.mode === "stopwatch") return "Cronómetro";
@@ -56,7 +52,9 @@ export function StatsDashboard({ roomCode = null }) {
   const { name } = useTimer();
   const [sessions, setSessions] = useState(null);
   const [error, setError] = useState("");
+  const activeRoomCode = useActiveRoomCode();
   const isRoom = Boolean(roomCode);
+  const tabRoom = roomCode || activeRoomCode;
 
   useEffect(() => {
     setSessions(null);
@@ -131,178 +129,147 @@ export function StatsDashboard({ roomCode = null }) {
       weekMinutes,
       pomodoros,
       totalSessions: sessions.length,
-      average: sessions.length ? Math.round(totalMinutes / sessions.length) : 0,
-      activeDays: [...minutesByDay.values()].filter(Boolean).length,
       streak: calculateStreak(minutesByDay),
-      people: byUser.size,
       leaderboard,
       maxUserWeek: Math.max(1, ...leaderboard.map((user) => user.week)),
       lastSevenDays,
-      maxDay: Math.max(30, ...lastSevenDays.map((day) => day.minutes)),
+      maxDay: Math.max(60, ...lastSevenDays.map((day) => day.minutes)),
       recent: sessions.slice(0, 12),
     };
   }, [sessions]);
 
   return (
-    <div className="stats-page">
-      <div className="stats-header stats-page-head">
+    <div className="page">
+      <header className="page-head">
         <div>
-          <span className="eyebrow">{isRoom ? `Sala ${roomCode}` : "Comunidad"}</span>
-          <h1>{isRoom ? "Progreso de la sala" : "Estadísticas compartidas"}</h1>
+          <h1>
+            {stats?.totalSessions ? formatMinutes(stats.weekMinutes) : "Estadísticas"}
+          </h1>
           <p>
-            {isRoom
-              ? "El tiempo que habéis dedicado juntos dentro de esta sala."
-              : "Compara vuestro tiempo de enfoque y manteneos motivados entre amigos."}
+            {stats?.totalSessions
+              ? `de concentración en los últimos siete días, ${isRoom ? `en la sala ${roomCode}` : "entre todo el grupo"}`
+              : isRoom
+                ? `Lo que habéis hecho juntos en la sala ${roomCode}`
+                : "El tiempo de concentración de todo el grupo"}
           </p>
         </div>
-        <div className="stats-head-actions">
-          {isRoom && (
-            <Link href={`/room/${roomCode}`} className="btn btn-ghost">
-              Volver a la sala
+        {tabRoom && (
+          <nav className="mode-switch on-page" aria-label="Qué estadísticas ver">
+            <Link href={`/room/${tabRoom}/stats`} aria-current={isRoom ? "page" : undefined}>
+              Esta sala
             </Link>
-          )}
-          <span className={`data-source ${hasFirebase ? "cloud" : "local"}`}>
-            <span /> {hasFirebase ? "Sincronizado" : "Guardado localmente"}
-          </span>
-        </div>
-      </div>
+            <Link href="/stats" aria-current={isRoom ? undefined : "page"}>
+              Todo el grupo
+            </Link>
+          </nav>
+        )}
+      </header>
 
-      {error && <div className="banner">{error}</div>}
-      {!sessions && !error && <p className="empty-state">Preparando los datos…</p>}
+      {error && <p className="error-note" role="alert">{error}</p>}
+      {!sessions && !error && <p className="empty">Contando minutos</p>}
 
       {stats && stats.totalSessions === 0 && (
-        <div className="stats-empty card">
-          <span className="stats-empty-mark">01</span>
-          <h2>{isRoom ? "La sala todavía no tiene historial" : "El grupo todavía no tiene historial"}</h2>
-          <p>
-            Cuando alguien complete un bloque de concentración aparecerá aquí
-            para que podáis seguir el progreso entre todos.
-          </p>
-          {isRoom && (
-            <Link href={`/room/${roomCode}`} className="btn btn-primary">
-              Volver al temporizador
-            </Link>
-          )}
+        <div className="panel empty-state">
+          <Tomato ripe={0} />
+          <h2>Todavía no hay sesiones</h2>
+          <p>La primera que alguien complete o guarde aparecerá aquí.</p>
+          <Link href={isRoom ? `/room/${roomCode}` : "/"} className="btn btn-primary">
+            Ir al reloj
+          </Link>
         </div>
       )}
 
       {stats && stats.totalSessions > 0 && (
         <>
-          <div className="summary-grid personal-summary">
-            <div className="summary-card featured">
-              <span className="summary-index">01</span>
-              <div className="value">{formatMinutes(stats.todayMinutes)}</div>
-              <div className="label">{isRoom ? "Enfoque de la sala hoy" : "Enfoque total hoy"}</div>
+          <dl className="facts">
+            <div>
+              <dt>Hoy</dt>
+              <dd>{formatMinutes(stats.todayMinutes)}</dd>
             </div>
-            <div className="summary-card">
-              <span className="summary-index">02</span>
-              <div className="value">{formatMinutes(stats.weekMinutes)}</div>
-              <div className="label">Últimos siete días</div>
+            <div>
+              <dt>Días seguidos con actividad</dt>
+              <dd>{stats.streak}</dd>
             </div>
-            <div className="summary-card">
-              <span className="summary-index">03</span>
-              <div className="value">
-                {stats.people} {stats.people === 1 ? "persona" : "personas"}
-              </div>
-              <div className="label">Han contribuido</div>
+            <div>
+              <dt>Pomodoros completos</dt>
+              <dd>{stats.pomodoros}</dd>
             </div>
-            <div className="summary-card">
-              <span className="summary-index">04</span>
-              <div className="value">{formatMinutes(stats.totalMinutes)}</div>
-              <div className="label">Tiempo acumulado</div>
+            <div>
+              <dt>Desde el principio</dt>
+              <dd>{formatMinutes(stats.totalMinutes)}</dd>
             </div>
-          </div>
+          </dl>
 
           <div className="stats-layout">
-            <section className="card weekly-card">
-              <div className="stats-section-head">
-                <div>
-                  <span className="eyebrow">Últimos siete días</span>
-                  <h2>{isRoom ? "Ritmo de la sala" : "Ritmo del grupo"}</h2>
-                </div>
-                <strong>{formatMinutes(stats.weekMinutes)}</strong>
+            <section className="panel">
+              <div className="panel-head">
+                <h2>Día a día</h2>
               </div>
-              <div className="weekly-chart">
-                {stats.lastSevenDays.map((day) => (
-                  <div className="weekly-day" key={day.key}>
-                    <span className="weekly-value">
+              <ol className="week">
+                {stats.lastSevenDays.map((day, index) => (
+                  <li key={day.key} className={index === 6 ? "today" : ""} style={{ "--i": index }}>
+                    <span className="week-value">
                       {day.minutes ? formatMinutes(day.minutes) : ""}
                     </span>
-                    <div className="weekly-track">
-                      <div
-                        className="weekly-bar"
-                        style={{
-                          height: `${Math.max(4, (day.minutes / stats.maxDay) * 100)}%`,
-                          opacity: day.minutes ? 1 : 0.18,
-                        }}
-                      />
-                    </div>
-                    <span className="weekly-label">{day.label}</span>
-                  </div>
+                    <span
+                      className="week-bar"
+                      style={{ "--h": day.minutes / stats.maxDay }}
+                    />
+                    <span className="week-label">{index === 6 ? "hoy" : day.label}</span>
+                  </li>
                 ))}
-              </div>
+              </ol>
             </section>
 
-            <aside className="card stats-details">
-              <div className="stats-section-head">
-                <div>
-                  <span className="eyebrow">Participantes</span>
-                  <h2>Aportación semanal</h2>
-                </div>
+            <section className="panel">
+              <div className="panel-head">
+                <h2>Quién ha puesto qué</h2>
+                <span className="count">7 días</span>
               </div>
-              <div className="room-ranking">
-                {stats.leaderboard.map((user) => (
-                  <div
-                    className={`room-ranking-row ${user.name === name ? "is-me" : ""}`}
-                    key={user.name}
-                  >
-                    <span className="avatar" style={{ background: avatarColor(user.name) }}>
-                      {user.name.charAt(0).toUpperCase()}
+              <ol className="ranking">
+                {stats.leaderboard.map((user, index) => (
+                  <li key={user.name} style={{ "--i": Math.min(index, 6), "--sticker": avatarColor(user.name) }}>
+                    <Sticker name={user.name} color={avatarColor(user.name)} />
+                    <strong>
+                      {user.name}
+                      {user.name === name && <small>Tú</small>}
+                    </strong>
+                    <span>{formatMinutes(user.week)}</span>
+                    <span className="ranking-bar">
+                      <span style={{ "--w": user.week / stats.maxUserWeek }} />
                     </span>
-                    <div>
-                      <strong>
-                        {user.name}
-                        {user.name === name && <small className="ranking-me">Tú</small>}
-                      </strong>
-                      <span>{user.sessions} {user.sessions === 1 ? "sesión" : "sesiones"}</span>
-                      <div className="room-ranking-track">
-                        <span style={{ width: `${(user.week / stats.maxUserWeek) * 100}%` }} />
-                      </div>
-                    </div>
-                    <small>{formatMinutes(user.week)}</small>
-                  </div>
+                  </li>
                 ))}
-              </div>
-            </aside>
+              </ol>
+            </section>
           </div>
 
-          <section className="recent-section">
-            <div className="stats-section-head">
-              <div>
-                <span className="eyebrow">Historial</span>
-                <h2>Sesiones recientes</h2>
-              </div>
+          <section className="block">
+            <div className="panel-head">
+              <h2>Últimas sesiones</h2>
             </div>
-            <div className="feed personal-feed">
+            <ul className="feed">
               {stats.recent.map((session, index) => (
-                <div className="feed-item" key={session.id ?? index}>
-                  <span
-                    className={`session-type-dot ${session.mode === "timer" || session.mode === "stopwatch" ? session.mode : ""}`}
-                  />
-                  <span className="who">
-                    <strong>
-                      {session.name} · {sessionLabel(session)}
-                    </strong>
-                    <small>{session.minutes} minutos de concentración</small>
+                <li key={session.id ?? index}>
+                  <Sticker name={session.name} color={avatarColor(session.name)} />
+                  <strong>{session.name}</strong>
+                  <span>{sessionLabel(session)}</span>
+                  <span className="feed-room">
+                    {!isRoom && session.roomCode && (
+                      <span className="room-code">{session.roomCode}</span>
+                    )}
                   </span>
-                  {!isRoom && session.roomCode && (
-                    <span className="session-room">Sala {session.roomCode}</span>
-                  )}
-                  <span className="when">{timeAgo(new Date(session.completed_at))}</span>
-                </div>
+                  <span className="feed-min">{formatMinutes(session.minutes)}</span>
+                  <time dateTime={session.completed_at}>
+                    {timeAgo(new Date(session.completed_at))}
+                  </time>
+                </li>
               ))}
-            </div>
+            </ul>
           </section>
+          {!hasFirebase && (
+            <p className="empty">Guardado solo en este dispositivo</p>
+          )}
         </>
       )}
     </div>

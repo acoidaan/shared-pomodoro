@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import Icon from "./icons";
 import { hasFirebase } from "../lib/firebaseClient";
 import { createRoom, joinRoom, normalizeRoomCode } from "../lib/rooms";
 import { useRoom } from "./room-context";
@@ -52,22 +53,14 @@ export function RoomLauncher() {
   };
 
   return (
-    <section className="room-launcher">
-      <div className="room-launcher-copy">
-        <span className="room-launcher-icon" aria-hidden="true">
-          <span />
-          <span />
-          <span />
-        </span>
-        <div>
-          <span className="eyebrow">En compañía</span>
-          <h2>Crea una sala de enfoque</h2>
-          <p>
-            Comparte el reloj, las tareas y el progreso. Tus salas quedan
-            guardadas en <Link href="/salas">Salas</Link>, sin recordar códigos.
-          </p>
-        </div>
+    <section className="panel room-launcher">
+      <div className="panel-head">
+        <h2>Estudiad a la vez</h2>
       </div>
+      <p className="panel-lead">
+        Todos con el mismo reloj. Cada persona que entra pega su pegatina en el
+        tomate y enseña en qué está.
+      </p>
 
       {hasFirebase ? (
         <div className="room-launcher-actions">
@@ -77,15 +70,16 @@ export function RoomLauncher() {
             disabled={Boolean(busy) || !timer.name.trim()}
             onClick={create}
           >
-            {busy === "create" ? "Creando…" : "Crear sala"}
+            {busy === "create" ? "Creando" : "Crear sala"}
           </button>
-          <span className="room-action-divider">o</span>
-          <form onSubmit={join}>
+          <form className="inline-form" onSubmit={join}>
             <input
+              className="code-input"
               value={roomCode}
               maxLength={8}
               placeholder="Código"
               aria-label="Código de sala"
+              autoComplete="off"
               onChange={(event) => setRoomCode(normalizeRoomCode(event.target.value))}
             />
             <button
@@ -93,21 +87,22 @@ export function RoomLauncher() {
               className="btn"
               disabled={Boolean(busy) || roomCode.length < 4 || !timer.name.trim()}
             >
-              {busy === "join" ? "Entrando…" : "Entrar"}
+              {busy === "join" ? "Entrando" : "Entrar"}
             </button>
           </form>
-          <Link href="/salas" className="btn btn-ghost">
-            Ver salas
-          </Link>
         </div>
       ) : (
-        <div className="room-setup-state">
-          <span>Salas sin conectar</span>
-          <p>La interfaz está preparada; falta conectar el proyecto gratuito de Firebase.</p>
-        </div>
+        <p className="empty">
+          Las salas necesitan conectar el proyecto gratuito de Firebase. Mientras
+          tanto, tu progreso se guarda solo en este dispositivo.
+        </p>
       )}
-
-      {error && <p className="room-launcher-error">{error}</p>}
+      {error && <p className="error-note" role="alert">{error}</p>}
+      {hasFirebase && (
+        <p className="panel-foot">
+          <Link href="/salas">Ponerle nombre o ver las salas abiertas</Link>
+        </p>
+      )}
     </section>
   );
 }
@@ -121,6 +116,7 @@ export function RoomToolbar() {
   const [confirmClose, setConfirmClose] = useState(false);
   const [changingVisibility, setChangingVisibility] = useState(false);
   const [settingsError, setSettingsError] = useState("");
+  const [title, setTitle] = useState(null);
 
   if (!roomSession || roomSession.status !== "ready") return null;
 
@@ -140,6 +136,17 @@ export function RoomToolbar() {
     }
   };
 
+  const rename = async (event) => {
+    event.preventDefault();
+    setSettingsError("");
+    try {
+      if (title.trim()) await roomSession.updateSettings({ title });
+      setTitle(null);
+    } catch {
+      setSettingsError("No se pudo cambiar el nombre de la sala");
+    }
+  };
+
   const copy = async () => {
     const url = `${window.location.origin}/room/${roomSession.code}`;
     // En el móvil, abrir el menú de compartir (WhatsApp, Telegram...).
@@ -151,8 +158,9 @@ export function RoomToolbar() {
           url,
         });
         return;
-      } catch {
-        // cancelado: copiar el enlace como siempre
+      } catch (shareError) {
+        if (shareError.name === "AbortError") return;
+        // sin menú de compartir: copiar el enlace como siempre
       }
     }
     try {
@@ -160,7 +168,7 @@ export function RoomToolbar() {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      setCopied(false);
+      setSettingsError(`No se pudo copiar. El enlace es ${url}`);
     }
   };
 
@@ -184,52 +192,59 @@ export function RoomToolbar() {
     try {
       await roomSession.closeRoom();
       router.push("/");
+    } catch {
+      setSettingsError("No se pudo cerrar la sala. Revisa la conexión");
     } finally {
       setClosing(false);
     }
   };
 
   return (
-    <section className="room-toolbar">
-      <div className="room-identity">
-        <span className="room-live-dot" />
-        <div>
-          <span>Sala compartida</span>
-          <strong>{roomSession.room?.title || `Sala ${roomSession.code}`}</strong>
-        </div>
-      </div>
-      <div className="room-toolbar-meta">
-        <span className="room-role">
-          {roomSession.isHost ? "Creador" : "Participante"} · control compartido
-        </span>
+    <div className="room-toolbar">
+      <div className="panel-head">
+        {title === null ? (
+          <h2>{roomSession.room?.title || `Sala ${roomSession.code}`}</h2>
+        ) : (
+          <form className="inline-form" onSubmit={rename}>
+            <input
+              autoFocus
+              value={title}
+              maxLength={60}
+              aria-label="Nombre de la sala"
+              onChange={(event) => setTitle(event.target.value)}
+              onKeyDown={(event) => event.key === "Escape" && setTitle(null)}
+            />
+            <button type="submit" className="btn">Guardar</button>
+          </form>
+        )}
+        {roomSession.isHost && title === null && (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Cambiar el nombre de la sala"
+            title="Cambiar el nombre"
+            onClick={() => setTitle(roomSession.room?.title || "")}
+          >
+            <Icon name="pencil" />
+          </button>
+        )}
         <span className="room-code">{roomSession.code}</span>
-        <span
-          className={`room-visibility ${roomSession.isPublic ? "public" : ""}`}
-          title={
-            roomSession.isPublic
-              ? "Aparece en «Salas abiertas»: cualquiera puede unirse"
-              : "Solo se entra con el enlace o el código"
-          }
-        >
-          {roomSession.isPublic ? "Abierta" : "Privada"}
-        </span>
-        <span className="room-member-count">
-          {roomSession.members.length} {roomSession.members.length === 1 ? "persona" : "personas"}
-        </span>
       </div>
+      <p className="panel-lead">
+        {roomSession.members.length === 1
+          ? "Estás solo por ahora"
+          : `Sois ${roomSession.members.length}`}
+        {roomSession.isPublic
+          ? ", y cualquiera puede entrar desde Salas"
+          : ", y solo se entra con el enlace o el código"}
+      </p>
       <div className="room-toolbar-actions">
-        <Link href={`/room/${roomSession.code}/stats`} className="btn btn-ghost">
-          Estadísticas
-        </Link>
-        <Link
-          href={`/overlay/${roomSession.code}`}
-          target="_blank"
-          className="btn btn-ghost"
-        >
-          Overlay OBS
-        </Link>
-        <button type="button" className="btn" onClick={copy}>
+        <button type="button" className="btn btn-primary" onClick={copy}>
+          <Icon name={copied ? "check" : "link"} />
           {copied ? "Enlace copiado" : "Copiar invitación"}
+        </button>
+        <button type="button" className="btn" disabled={leaving} onClick={leave}>
+          {leaving ? "Saliendo" : "Salir"}
         </button>
         {roomSession.isHost && (
           <button
@@ -237,39 +252,26 @@ export function RoomToolbar() {
             className="btn btn-ghost"
             disabled={changingVisibility}
             onClick={toggleVisibility}
-            title={
-              roomSession.isPublic
-                ? "Dejará de aparecer en «Salas abiertas»"
-                : "Aparecerá en «Salas abiertas» para que cualquiera se una"
-            }
           >
             {roomSession.isPublic ? "Hacer privada" : "Hacer abierta"}
           </button>
         )}
+        <Link href={`/overlay/${roomSession.code}`} target="_blank" className="btn btn-ghost">
+          Overlay OBS
+        </Link>
         {roomSession.isHost && (
           <button
             type="button"
-            className={`btn btn-ghost room-close-btn ${confirmClose ? "confirm" : ""}`}
+            className={`btn btn-ghost ${confirmClose ? "btn-danger" : ""}`}
             disabled={closing}
+            title="Cierra la sala para todos y borra su historial propio"
             onClick={close}
           >
-            {closing
-              ? "Cerrando…"
-              : confirmClose
-                ? "Confirmar cierre"
-                : "Cerrar sala"}
+            {closing ? "Cerrando" : confirmClose ? "Sí, cerrar para todos" : "Cerrar sala"}
           </button>
         )}
-        <button
-          type="button"
-          className="btn btn-ghost"
-          disabled={leaving}
-          onClick={leave}
-        >
-          {leaving ? "Saliendo…" : "Salir"}
-        </button>
       </div>
-      {settingsError && <p className="room-launcher-error">{settingsError}</p>}
-    </section>
+      {settingsError && <p className="error-note" role="alert">{settingsError}</p>}
+    </div>
   );
 }

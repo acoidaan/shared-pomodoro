@@ -1,12 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { loadSessions } from "../../lib/sessions";
 import { avatarColor } from "../../lib/avatar";
+import { formatMinutes } from "../../lib/format";
+import { Sticker, Tomato } from "../tomato";
 
 const MIN_PER_TOMATO = 60;
 const MAX_TOMATOES_SHOWN = 120;
 const HEATMAP_WEEKS = 26;
+const SEASON_WEEKS = 12;
+const WEEK_HEIGHT = 128;
 const MONTHS = [
   "ene",
   "feb",
@@ -47,20 +52,6 @@ function demoSessions() {
     });
   }
   return out;
-}
-
-function plantStage(rest) {
-  if (rest < 15) return { emoji: "🌱", label: "germinando" };
-  if (rest < 30) return { emoji: "🌿", label: "creciendo" };
-  if (rest < 45) return { emoji: "🪴", label: "cogiendo fuerza" };
-  return { emoji: "🌸", label: "a punto de dar fruto" };
-}
-
-function formatMinutes(min) {
-  if (min < 60) return `${min} min`;
-  const h = Math.floor(min / 60);
-  const m = min % 60;
-  return m === 0 ? `${h} h` : `${h} h ${m} min`;
 }
 
 function dateKey(d) {
@@ -160,6 +151,94 @@ function Heatmap({ minutesByDay }) {
   );
 }
 
+function mondayOf(date) {
+  const monday = new Date(date);
+  monday.setHours(0, 0, 0, 0);
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  return monday;
+}
+
+// La mata del grupo: crece semana a semana mientras se hace scroll.
+function Season({ sessions }) {
+  const weeks = useMemo(() => {
+    const byWeek = new Map();
+    for (const session of sessions) {
+      const key = dateKey(mondayOf(new Date(session.completed_at)));
+      if (!byWeek.has(key)) byWeek.set(key, { minutes: 0, people: new Map() });
+      const week = byWeek.get(key);
+      const minutes = Number(session.minutes) || 0;
+      const name = session.name || "Anónimo";
+      week.minutes += minutes;
+      week.people.set(name, (week.people.get(name) || 0) + minutes);
+    }
+    const list = Array.from({ length: SEASON_WEEKS }, (_, index) => {
+      const monday = mondayOf(new Date());
+      monday.setDate(monday.getDate() - (SEASON_WEEKS - 1 - index) * 7);
+      const week = byWeek.get(dateKey(monday));
+      return {
+        monday,
+        minutes: week?.minutes || 0,
+        people: [...(week?.people || [])].sort((a, b) => b[1] - a[1]),
+      };
+    });
+    return list.slice(Math.max(0, list.findIndex((week) => week.minutes > 0)));
+  }, [sessions]);
+
+  const height = weeks.length * WEEK_HEIGHT;
+  const stem = weeks.reduce((path, _, index) => {
+    const y = index * WEEK_HEIGHT;
+    const x = index % 2 ? 26 : 54;
+    const nextX = index % 2 ? 54 : 26;
+    return `${path}C${x} ${y + 50} ${nextX} ${y + 78} ${nextX} ${y + WEEK_HEIGHT}`;
+  }, "M54 0");
+
+  return (
+    <section className="block season">
+      <div className="panel-head">
+        <h2>Cómo ha crecido la mata</h2>
+      </div>
+      <div className="season-body">
+        <svg className="season-stem" width="80" height={height} viewBox={`0 0 80 ${height}`} aria-hidden="true">
+          <path className="season-ghost" d={stem} />
+          <path className="season-path" pathLength="1" d={stem} />
+        </svg>
+        <ol>
+          {weeks.map((week) => {
+            const tomatoes = Math.floor(week.minutes / MIN_PER_TOMATO);
+            return (
+              <li key={week.monday.getTime()} style={{ height: WEEK_HEIGHT }}>
+                <div className="season-week">
+                  <strong>{week.minutes ? formatMinutes(week.minutes) : "Barbecho"}</strong>
+                  <span>
+                    Semana del{" "}
+                    {week.monday.toLocaleDateString("es-ES", { day: "numeric", month: "long" })}
+                  </span>
+                </div>
+                <div className="season-truss">
+                  {Array.from({ length: Math.min(tomatoes, 14) }, (_, index) => (
+                    <Tomato key={index} />
+                  ))}
+                  {tomatoes > 14 && <span>+{tomatoes - 14}</span>}
+                </div>
+                <div className="season-people">
+                  {week.people.slice(0, 5).map(([name, minutes]) => (
+                    <Sticker
+                      key={name}
+                      name={name}
+                      title={`${name}: ${formatMinutes(minutes)}`}
+                      color={avatarColor(name)}
+                    />
+                  ))}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    </section>
+  );
+}
+
 export default function GardenPage() {
   const [sessions, setSessions] = useState(null);
   const [error, setError] = useState("");
@@ -219,91 +298,74 @@ export default function GardenPage() {
     : 0;
 
   return (
-    <div>
-      <div className="stats-header">
+    <div className="page">
+      <header className="page-head">
         <div>
-          <span className="eyebrow">Progreso compartido</span>
-          <h1>El huerto del grupo</h1>
+          <h1>
+            {gardens?.length
+              ? `${groupTomatoes} ${groupTomatoes === 1 ? "tomate" : "tomates"}`
+              : "Huerto"}
+          </h1>
+          <p>
+            {gardens?.length
+              ? `es la cosecha del grupo: ${formatMinutes(groupMinutes)} de concentración, a uno por hora`
+              : "Cada hora de concentración da un tomate"}
+          </p>
         </div>
-        <span className="hint">
-          Cada {MIN_PER_TOMATO} minutos de enfoque cultivan un tomate
-        </span>
-      </div>
+      </header>
 
-      {error && <div className="banner">{error}</div>}
-
-      {!gardens && !error && <p className="empty-state">Regando…</p>}
+      {error && <p className="error-note" role="alert">{error}</p>}
+      {!gardens && !error && <p className="empty">Regando</p>}
 
       {gardens && gardens.length === 0 && (
-        <p className="empty-state">
-          El huerto está vacío. Completa tu primera sesión y empezará a
-          crecer el primer tomate.
-        </p>
+        <div className="panel empty-state">
+          <Tomato ripe={0} size={0.4} />
+          <h2>Aún no hay nada plantado</h2>
+          <p>Con tu primera sesión empieza a crecer el primer tomate.</p>
+          <Link href="/" className="btn btn-primary">Ir al reloj</Link>
+        </div>
       )}
 
       {gardens && gardens.length > 0 && (
         <>
-          <div className="garden-group-summary">
-            Cosecha del grupo: <strong>{groupTomatoes} {groupTomatoes === 1 ? "tomate" : "tomates"}</strong> ·{" "}
-            {formatMinutes(groupMinutes)} de enfoque entre todos
-          </div>
-
           <div className="gardens">
             {gardens.map((g) => {
-              const isMe = g.name === myName;
-              const stage = plantStage(g.rest);
               const shown = Math.min(g.tomatoes, MAX_TOMATOES_SHOWN);
+              const growing = g.rest / MIN_PER_TOMATO;
               return (
-                <div className="card garden-card" key={g.name}>
+                <article className="panel garden" key={g.name}>
                   <div className="garden-head">
-                    <span
-                      className="avatar"
-                      style={{ background: avatarColor(g.name) }}
-                    >
-                      {g.name.charAt(0).toUpperCase()}
-                    </span>
-                    <span className="garden-name">
+                    <Sticker name={g.name} color={avatarColor(g.name)} />
+                    <h2>
                       {g.name}
-                      {isMe && <small> (tú)</small>}
-                    </span>
-                    <span className="garden-count">
-                      {g.tomatoes} {g.tomatoes === 1 ? "tomate" : "tomates"} · {formatMinutes(g.minutes)}
-                    </span>
+                      {g.name === myName && <small>Tú</small>}
+                    </h2>
+                    <span className="count">{formatMinutes(g.minutes)}</span>
                   </div>
-
                   <div className="garden-plot">
                     {Array.from({ length: shown }, (_, i) => (
-                      <span className="tomato" key={i}>
-                        🍅
-                      </span>
+                      <Tomato key={i} style={{ "--i": i % 24 }} />
                     ))}
                     {g.tomatoes > MAX_TOMATOES_SHOWN && (
-                      <span className="tomato-more">
-                        +{g.tomatoes - MAX_TOMATOES_SHOWN}
-                      </span>
+                      <span>+{g.tomatoes - MAX_TOMATOES_SHOWN}</span>
                     )}
-                    <span className="plant" title={stage.label}>
-                      {stage.emoji}
-                    </span>
+                    <Tomato
+                      className="growing"
+                      ripe={growing}
+                      size={0.4 + growing * 0.6}
+                      title={`${g.rest} de ${MIN_PER_TOMATO} min`}
+                    />
                   </div>
-
+                  <p className="garden-next">
+                    {g.tomatoes} {g.tomatoes === 1 ? "tomate" : "tomates"}, y al siguiente le
+                    faltan {MIN_PER_TOMATO - g.rest} min
+                  </p>
                   <Heatmap minutesByDay={g.byDay} />
-
-                  <div className="garden-progress">
-                    <div className="bar-track">
-                      <div
-                        className="bar-fill garden-bar"
-                        style={{ width: `${(g.rest / MIN_PER_TOMATO) * 100}%` }}
-                      />
-                    </div>
-                    <span className="garden-progress-label">
-                      {g.rest}/{MIN_PER_TOMATO} min — planta {stage.label}
-                    </span>
-                  </div>
-                </div>
+                </article>
               );
             })}
           </div>
+          <Season sessions={sessions} />
         </>
       )}
     </div>

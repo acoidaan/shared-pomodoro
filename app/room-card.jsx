@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { avatarColor } from "../lib/avatar";
+import { useActiveRoomCode } from "../lib/activeRoom";
 import { hasFirebase } from "../lib/firebaseClient";
 import {
   activeMembersOf,
@@ -21,7 +22,9 @@ import {
   formatTime,
   sharedElapsedSeconds,
 } from "./timer-context";
+import Icon from "./icons";
 import { useToast } from "./toast-context";
+import { Sticker } from "./tomato";
 
 // Identidad anónima de Firebase (necesaria para leer salas).
 export function useFirebaseUid(enabled = true) {
@@ -69,7 +72,7 @@ function useRoomMembers(code, uid) {
 }
 
 function timerStatus(timer, now) {
-  if (!timer?.running) return { label: "Reloj en pausa", clock: null, kind: "idle" };
+  if (!timer?.running) return { label: "En pausa", clock: null, kind: "idle" };
   if (timer.mode === "stopwatch") {
     return {
       label: "Cronómetro",
@@ -95,7 +98,7 @@ function peopleSummary(people) {
   return `${names[0]}, ${names[1]} y ${names.length - 2} más están dentro`;
 }
 
-export function RoomCard({ code, room: providedRoom, uid, onForget, compact = false }) {
+export function RoomCard({ code, room: providedRoom, uid, onForget }) {
   const [ownRoom, setOwnRoom] = useState(undefined);
   const now = useNow(1000);
   const { members, loaded } = useRoomMembers(code, uid);
@@ -120,59 +123,52 @@ export function RoomCard({ code, room: providedRoom, uid, onForget, compact = fa
 
   return (
     <article
-      className={`room-card ${compact ? "compact" : ""} ${unavailable ? "unavailable" : ""} ${people.length > 0 ? "has-people" : ""}`}
+      className={`room-card ${unavailable ? "unavailable" : ""} ${people.length > 0 ? "has-people" : ""}`}
     >
       <div className="room-card-head">
-        <span className="room-card-live" aria-hidden="true" />
-        <div className="room-card-title">
-          <strong title={title}>{room === undefined ? "Cargando…" : title}</strong>
-          <span>
-            <span className="room-card-code">{code}</span>
-            {isPublic && <span className="room-card-badge">Abierta</span>}
-          </span>
-        </div>
+        <strong title={title}>{room === undefined ? "Cargando" : title}</strong>
         {onForget && (
           <button
             type="button"
-            className="room-card-forget"
+            className="icon-button"
             aria-label={`Quitar ${title} de tus salas`}
             title="Quitar de tus salas"
-            onClick={() => onForget(code)}
+            onClick={() => onForget(code, room?.title)}
           >
-            ×
+            <Icon name="close" />
           </button>
         )}
       </div>
+      <p className="room-card-meta">
+        <span className="room-code">{code}</span>
+        {isPublic && "Abierta"}
+      </p>
 
       {unavailable ? (
-        <p className="room-card-empty">
-          {expired ? "Esta sala caducó por inactividad." : "Esta sala ya no existe."}
+        <p className="empty">
+          {expired ? "Caducó tras siete días sin uso" : "Esta sala ya no existe"}
         </p>
       ) : (
         <>
           <div className="room-card-people">
-            <div className="room-avatars" aria-hidden="true">
-              {people.slice(0, 5).map((member) => (
-                <span
-                  key={member.uid || member.id}
-                  style={{ background: member.color || avatarColor(member.name || "") }}
-                >
-                  {(member.name || "?").charAt(0).toUpperCase()}
-                </span>
-              ))}
-            </div>
-            <span className="room-card-people-text">
-              {loaded ? peopleSummary(people) : "Comprobando quién está…"}
-            </span>
+            {people.slice(0, 5).map((member) => (
+              <Sticker
+                key={member.uid || member.id}
+                name={member.name}
+                color={member.color || avatarColor(member.name || "")}
+              />
+            ))}
+            <span>{loaded ? peopleSummary(people) : "Mirando quién está"}</span>
           </div>
-
           <div className="room-card-foot">
-            <span className={`friend-status ${status.kind === "idle" ? "" : status.kind}`}>
-              <span className="friend-status-dot" />
+            <span>
               {status.label}
-              {status.clock && <strong className="friend-countdown">{status.clock}</strong>}
+              {status.clock && <strong>{status.clock}</strong>}
             </span>
-            <Link href={`/room/${code}`} className="btn btn-primary room-card-join">
+            <Link
+              href={`/room/${code}`}
+              className={`btn ${people.length > 0 ? "btn-primary" : ""}`}
+            >
               {people.length > 0 ? "Unirme" : "Entrar"}
             </Link>
           </div>
@@ -180,6 +176,19 @@ export function RoomCard({ code, room: providedRoom, uid, onForget, compact = fa
       )}
     </article>
   );
+}
+
+// Quitar una sala de la lista se puede deshacer desde el aviso.
+export function useForgetRoom() {
+  const { showToast } = useToast();
+  return (code, title) => {
+    const undo = forgetRecentRoom(code);
+    showToast({
+      title: `${title || `Sala ${code}`} ya no está en tus salas`,
+      notifySystem: false,
+      action: { label: "Deshacer", onClick: undo },
+    });
+  };
 }
 
 // Invisible: avisa cuando alguien entra en una sala que no tienes abierta.
@@ -220,6 +229,7 @@ function RoomPresenceWatch({ code, title, uid }) {
 // salvo la sala que tienes abierta (de esa ya avisa la propia sala).
 export function RecentRoomsWatcher() {
   const pathname = usePathname();
+  const activeCode = useActiveRoomCode();
   const rooms = useRecentRooms();
   const { uid } = useFirebaseUid(rooms.length > 0);
   const openRoomCode = pathname.match(/^\/room\/([^/]+)/)?.[1]?.toUpperCase() || "";
@@ -227,7 +237,7 @@ export function RecentRoomsWatcher() {
   if (!hasFirebase || !uid || pathname.startsWith("/overlay")) return null;
 
   return rooms
-    .filter((room) => room.code !== openRoomCode)
+    .filter((room) => room.code !== openRoomCode && room.code !== activeCode)
     .map((room) => (
       <RoomPresenceWatch key={room.code} code={room.code} title={room.title} uid={uid} />
     ));
@@ -237,31 +247,23 @@ export function RecentRoomsWatcher() {
 export function RecentRoomsStrip({ max = 3 }) {
   const rooms = useRecentRooms();
   const { uid } = useFirebaseUid();
+  const forgetRoom = useForgetRoom();
   useImportRecentRooms(uid);
 
   if (!hasFirebase || rooms.length === 0) return null;
 
   return (
-    <section className="recent-rooms-strip">
-      <div className="recent-rooms-head">
-        <div>
-          <span className="eyebrow">Tus salas</span>
-          <h2>Vuelve con tu gente</h2>
-        </div>
-        <Link href="/salas" className="btn btn-ghost">
+    <section className="block">
+      <div className="panel-head">
+        <h2>Tus salas</h2>
+        <Link href="/salas">
           {rooms.length > max ? `Ver las ${rooms.length}` : "Ver todas las salas"}
         </Link>
       </div>
       {uid && (
         <div className="room-card-grid">
           {rooms.slice(0, max).map((room) => (
-            <RoomCard
-              key={room.code}
-              code={room.code}
-              uid={uid}
-              compact
-              onForget={forgetRecentRoom}
-            />
+            <RoomCard key={room.code} code={room.code} uid={uid} onForget={forgetRoom} />
           ))}
         </div>
       )}

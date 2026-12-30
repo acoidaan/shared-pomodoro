@@ -11,9 +11,11 @@ import {
 } from "react";
 import { readActiveRoomCode } from "../lib/activeRoom";
 import { saveSession } from "../lib/sessions";
+import { startTicker } from "../lib/ticker";
 
 export const CYCLES_BEFORE_LONG_BREAK = 4;
 export const MAX_TIMER_MIN = 24 * 60;
+export const MAX_TASKS = 12;
 
 export function formatTime(totalSeconds) {
   const s = Math.max(0, Math.round(totalSeconds));
@@ -224,8 +226,11 @@ function cancelPendingChime(scheduled) {
 
 function notify(message) {
   if (typeof Notification === "undefined") return;
-  if (Notification.permission === "granted") {
+  if (Notification.permission !== "granted") return;
+  try {
     new Notification("Shared Pomodoro", { body: message });
+  } catch {
+    // Chrome en Android lanza un error aquí: no debe cortar el cambio de fase
   }
 }
 
@@ -263,7 +268,10 @@ export function TimerProvider({ children }) {
   const [planDone, setPlanDone] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [tasks, setTasks] = useState([]);
+  // Sube con cada bloque terminado: la interfaz lo usa para animar la cosecha.
+  const [harvests, setHarvests] = useState(0);
 
+  const completedDayRef = useRef(todayKey());
   const endAtRef = useRef(null);
   // Copia en estado de endAtRef, para reprogramar la campana cuando cambia.
   const [endsAtMs, setEndsAtMs] = useState(null);
@@ -271,8 +279,10 @@ export function TimerProvider({ children }) {
   const [soundEnabled, setSoundEnabledState] = useState(true);
   const [audioState, setAudioState] = useState("closed");
   const startAtRef = useRef(null); // ancla del cronómetro
-  const intervalRef = useRef(null);
   const sharedSyncRef = useRef(false);
+  // true desde que se cierra o sincroniza una fase hasta el siguiente render:
+  // evita guardar dos veces la misma si coinciden el tick y la sala.
+  const phaseChangingRef = useRef(false);
   // Estado leído de localStorage pendiente de aplicar (ver efecto de duración).
   const pendingRestoreRef = useRef(null);
   const [timerRestored, setTimerRestored] = useState(false);
@@ -287,7 +297,7 @@ export function TimerProvider({ children }) {
       const savedTasks = JSON.parse(
         localStorage.getItem("shared-pomodoro-focus-tasks") || "[]",
       );
-      setTasks(Array.isArray(savedTasks) ? savedTasks.slice(0, 12) : []);
+      setTasks(Array.isArray(savedTasks) ? savedTasks.slice(0, MAX_TASKS) : []);
     } catch {
       setTasks([]);
     }
@@ -340,6 +350,16 @@ export function TimerProvider({ children }) {
     playChime();
   }, []);
 
+  // Campana de fin de fase. Si ya estaba programada en el reloj de audio, ya
+  // está sonando; si no (audio bloqueado o pestaña congelada), suena ahora.
+  const ringChime = useCallback(() => {
+    const scheduled = scheduledChimeRef.current;
+    scheduledChimeRef.current = null;
+    if (chimeHasStarted(scheduled)) return;
+    cancelPendingChime(scheduled);
+    if (soundEnabled) playChime();
+  }, [soundEnabled]);
+
   const setName = useCallback((newName) => {
     setNameState(newName);
     localStorage.setItem("pomodoro-amigos-name", newName);
@@ -347,7 +367,7 @@ export function TimerProvider({ children }) {
 
   const updateTasks = useCallback((updater) => {
     setTasks((current) => {
-      const next = updater(current).slice(0, 12);
+      const next = updater(current).slice(0, MAX_TASKS);
       localStorage.setItem(
         "shared-pomodoro-focus-tasks",
         JSON.stringify(next),
@@ -386,11 +406,37 @@ export function TimerProvider({ children }) {
     [updateTasks],
   );
 
-  const removeTask = useCallback(
-    (taskId) => {
-      updateTasks((current) => current.filter((task) => task.id !== taskId));
+  const editTask = useCallback(
+    (taskId, text) => {
+      const clean = text.trim().slice(0, 100);
+      if (!clean) return;
+      updateTasks((current) =>
+        current.map((task) =>
+          task.id === taskId ? { ...task, text: clean } : task,
+        ),
+      );
     },
     [updateTasks],
+  );
+
+  // Quita tareas y devuelve cómo deshacerlo.
+  const removeTasks = useCallback(
+    (taskIds) => {
+      const before = tasks;
+      updateTasks((current) =>
+        current.filter((task) => !taskIds.includes(task.id)),
+      );
+      return () =>
+        updateTasks((current) => [
+          ...current.filter((task) => !before.some((old) => old.id === task.id)),
+          ...before.flatMap(
+            (old) =>
+              current.find((task) => task.id === old.id) ||
+              (taskIds.includes(old.id) ? old : []),
+          ),
+        ]);
+    },
+    [tasks, updateTasks],
   );
 
   const setSessionContext = useCallback((context) => {
@@ -498,9 +544,13 @@ export function TimerProvider({ children }) {
       return;
     }
 
+    // En pausa, cambiar un ajuste conserva lo trabajado en la fase.
     const d = durationForPhase(phase);
-    setRemaining(d);
-    setTotal(d);
+    if (d === total) return;
+    const worked = Math.max(0, total - remaining);
+    const nextTotal = Math.max(d, Math.ceil(worked));
+    setRemaining(nextTotal - worked);
+    setTotal(nextTotal);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [durationForPhase, phase, timerRestored]);
 
@@ -520,8 +570,8 @@ export function TimerProvider({ children }) {
       if (current.some((task) => task.text === text && !task.done)) return current;
       // Con la lista llena se quita una completada, nunca una pendiente.
       const spare =
-        current.length < 12 ? -1 : current.findLastIndex((task) => task.done);
-      if (current.length >= 12 && spare < 0) return current;
+        current.length < MAX_TASKS ? -1 : current.findLastIndex((task) => task.done);
+      if (current.length >= MAX_TASKS && spare < 0) return current;
       return [
         { id: `${Date.now()}-${Math.random()}`, text, done: false },
         ...current.filter((_, index) => index !== spare),
@@ -578,7 +628,7 @@ export function TimerProvider({ children }) {
             state.running && !isStopwatch ? endAtRef.current || null : null,
           startedAt:
             state.running && isStopwatch ? startAtRef.current || null : null,
-          completedDay: todayKey(),
+          completedDay: completedDayRef.current,
           savedAt: now,
         }),
       );
@@ -724,16 +774,18 @@ export function TimerProvider({ children }) {
     [name],
   );
 
+  // Suma un pomodoro a la jornada; pasada la medianoche empieza otra.
+  const countCompleted = useCallback(() => {
+    const today = todayKey();
+    const sameDay = completedDayRef.current === today;
+    completedDayRef.current = today;
+    setCompletedPomodoros((count) => (sameDay ? count + 1 : 1));
+  }, []);
+
   const handleComplete = useCallback(() => {
+    phaseChangingRef.current = true;
     setRunning(false);
-    // Si la campana ya estaba programada en el reloj de audio, ya está
-    // sonando; si no (audio bloqueado o pestaña congelada), suena ahora.
-    const scheduled = scheduledChimeRef.current;
-    scheduledChimeRef.current = null;
-    if (!chimeHasStarted(scheduled)) {
-      cancelPendingChime(scheduled);
-      if (soundEnabled) playChime();
-    }
+    ringChime();
 
     // Minutos reales de la sesión (importante al unirse al pomodoro de otro,
     // que puede durar distinto que tus propios ajustes). Se descuenta lo que
@@ -746,8 +798,9 @@ export function TimerProvider({ children }) {
     setSaveNotice("");
 
     if (mode === "timer") {
-      notify("Tiempo completado");
       recordSession({ sessionMode: "timer", minutes: sessionMinutes });
+      setHarvests((count) => count + 1);
+      notify("Tiempo completado");
       const d = timerMin * 60;
       setRemaining(d);
       setTotal(d);
@@ -756,7 +809,8 @@ export function TimerProvider({ children }) {
 
     if (phase === "work") {
       const pos = planPos + 1;
-      setCompletedPomodoros(completedPomodoros + 1);
+      countCompleted();
+      setHarvests((count) => count + 1);
       setPlanPos(pos);
       recordSession({ sessionMode: "pomodoro", minutes: sessionMinutes });
       const nextPhase =
@@ -797,13 +851,13 @@ export function TimerProvider({ children }) {
     phase,
     total,
     savedSeconds,
-    soundEnabled,
+    ringChime,
     recordSession,
     timerMin,
     workMin,
     breakMin,
     longBreakMin,
-    completedPomodoros,
+    countCompleted,
     planPos,
     totalPlanPomodoros,
   ]);
@@ -830,25 +884,24 @@ export function TimerProvider({ children }) {
 
   // Bucle del temporizador basado en timestamps (no se desincroniza si la pestaña se duerme)
   useEffect(() => {
-    if (!running) {
-      clearInterval(intervalRef.current);
-      return;
-    }
-    intervalRef.current = setInterval(() => {
+    if (!running) return;
+    let done = false;
+    const tick = () => {
+      if (done || phaseChangingRef.current) return;
       if (mode === "stopwatch") {
         setElapsed((Date.now() - startAtRef.current) / 1000);
         return;
       }
       const left = (endAtRef.current - Date.now()) / 1000;
       if (left <= 0) {
-        clearInterval(intervalRef.current);
+        done = true;
         setRemaining(0);
         handleComplete();
       } else {
         setRemaining(left);
       }
-    }, 250);
-    return () => clearInterval(intervalRef.current);
+    };
+    return startTicker(tick, 250);
   }, [running, mode, handleComplete]);
 
   const baseDuration = useCallback(
@@ -878,6 +931,19 @@ export function TimerProvider({ children }) {
     }
     setRunning(true);
   }, [name, mode, elapsed, remaining]);
+
+  // Alarga la fase actual sin perder el punto en el que va.
+  const extend = useCallback(
+    (minutes) => {
+      if (mode === "stopwatch") return;
+      const seconds = Math.min(minutes * 60, MAX_TIMER_MIN * 60 - total);
+      if (seconds <= 0) return;
+      if (endAtRef.current) setEndAt(endAtRef.current + seconds * 1000);
+      setRemaining(remaining + seconds);
+      setTotal(total + seconds);
+    },
+    [mode, remaining, total],
+  );
 
   const pause = useCallback(() => {
     setRunning(false);
@@ -973,11 +1039,14 @@ export function TimerProvider({ children }) {
     [mode, baseDuration],
   );
 
-  const syncSharedState = useCallback((sharedTimer) => {
+  // Lee el estado del último render: las salas llaman a syncSharedState desde
+  // una suscripción que se crea una sola vez.
+  const syncRef = useRef(null);
+  phaseChangingRef.current = false;
+  syncRef.current = (sharedTimer, { joining = false } = {}) => {
     if (!sharedTimer) return;
-    sharedSyncRef.current = true;
-    pendingRestoreRef.current = null;
 
+    const now = Date.now();
     const nextMode = TIMER_MODES.includes(sharedTimer.mode)
       ? sharedTimer.mode
       : "pomodoro";
@@ -987,21 +1056,73 @@ export function TimerProvider({ children }) {
     )
       ? sharedTimer.phase
       : "work";
+    const nextPlanPos = Math.max(0, Number(sharedTimer.planPos) || 0);
     const nextTotal = isStopwatch
       ? 0
       : Math.max(1, Number(sharedTimer.total) || 25 * 60);
-    const nextRunning = Boolean(
+    let nextRunning = Boolean(
       sharedTimer.running &&
         (isStopwatch ? sharedTimer.startedAt : sharedTimer.endsAt),
     );
     let nextRemaining = 0;
     if (!isStopwatch) {
       nextRemaining = nextRunning
-        ? Math.max(0, (Number(sharedTimer.endsAt) - Date.now()) / 1000)
+        ? Math.max(0, (Number(sharedTimer.endsAt) - now) / 1000)
         : Math.max(0, Number(sharedTimer.remaining) || nextTotal);
+      // La fase acabó cuando no quedaba nadie dentro para pasar a la siguiente.
+      if (nextRunning && nextRemaining === 0) {
+        // Si tu reloj ya siguió por su cuenta, manda el tuyo.
+        if (running) return;
+        nextRunning = false;
+        nextRemaining = nextTotal;
+      }
     }
-    const nextElapsed = isStopwatch ? sharedElapsedSeconds(sharedTimer) : 0;
+    const nextElapsed = isStopwatch ? sharedElapsedSeconds(sharedTimer, now) : 0;
 
+    sharedSyncRef.current = true;
+    pendingRestoreRef.current = null;
+
+    if (joining) {
+      // Al entrar con la fase empezada solo cuenta lo que tú ya llevabas: el
+      // resto se marca como guardado para no apuntarte minutos ajenos.
+      const nextWorked = isStopwatch
+        ? nextElapsed
+        : nextMode === "timer" || nextPhase === "work"
+          ? nextTotal - nextRemaining
+          : 0;
+      const samePhase =
+        nextMode === mode && nextPhase === phase && nextPlanPos === planPos;
+      if (!samePhase && canSaveProgress) saveProgress({ stop: false });
+      const credit = samePhase || !canSaveProgress ? unsavedSeconds : 0;
+      setSavedSeconds(Math.max(0, Math.floor(nextWorked - credit)));
+    } else if (running && mode === nextMode && !phaseChangingRef.current) {
+      // Otro miembro cerró la fase un instante antes que tú (relojes
+      // desajustados, pestaña dormida): tu sesión también ha terminado.
+      const left = ((endAtRef.current || Infinity) - now) / 1000;
+      const finishedPomodoro =
+        mode === "pomodoro" &&
+        phase === "work" &&
+        nextPhase !== "work" &&
+        nextPlanPos === planPos + 1;
+      const finishedTimer =
+        mode === "timer" && !nextRunning && nextRemaining === nextTotal && left < 5;
+      if (finishedPomodoro || finishedTimer) {
+        recordSession({
+          sessionMode: mode,
+          minutes: Math.max(1, Math.round((total - savedSeconds) / 60)),
+        });
+        setSavedSeconds(0);
+        setSaveNotice("");
+        setHarvests((count) => count + 1);
+        if (finishedPomodoro) countCompleted();
+        ringChime();
+        notify(finishedTimer ? "Tiempo completado" : "Pomodoro completado. Toca descansar");
+      } else if (phase !== "work" && nextPhase === "work") {
+        ringChime();
+      }
+    }
+
+    phaseChangingRef.current = true;
     setMode(nextMode);
     setPhase(nextPhase);
     setWorkMin(Math.max(1, Number(sharedTimer.workMin) || 25));
@@ -1009,7 +1130,7 @@ export function TimerProvider({ children }) {
     setLongBreakMin(Math.max(1, Number(sharedTimer.longBreakMin) || 15));
     setTimerMin(Math.max(1, Number(sharedTimer.timerMin) || 30));
     setCycles(Math.min(8, Math.max(1, Number(sharedTimer.cycles) || 1)));
-    setPlanPos(Math.max(0, Number(sharedTimer.planPos) || 0));
+    setPlanPos(nextPlanPos);
     setPlanDone(Boolean(sharedTimer.planDone));
     setTotal(nextTotal);
     setRemaining(nextRemaining);
@@ -1017,12 +1138,16 @@ export function TimerProvider({ children }) {
     setEndAt(nextRunning && !isStopwatch ? Number(sharedTimer.endsAt) : null);
     startAtRef.current =
       nextRunning && isStopwatch ? Number(sharedTimer.startedAt) : null;
-    setRunning(nextRunning && (isStopwatch || nextRemaining > 0));
+    setRunning(nextRunning);
 
     window.setTimeout(() => {
       sharedSyncRef.current = false;
     }, 0);
-  }, []);
+  };
+  const syncSharedState = useCallback(
+    (sharedTimer, options) => syncRef.current(sharedTimer, options),
+    [],
+  );
 
   const value = {
     name,
@@ -1057,7 +1182,10 @@ export function TimerProvider({ children }) {
     tasks,
     addTask,
     toggleTask,
-    removeTask,
+    editTask,
+    removeTasks,
+    harvests,
+    extend,
     syncSharedState,
     setSessionContext,
     start,

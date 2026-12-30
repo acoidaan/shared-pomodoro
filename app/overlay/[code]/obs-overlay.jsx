@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { avatarColor } from "../../../lib/avatar";
+import { activeMembersOf } from "../../../lib/roomDirectory";
 import { ensureAnonymousUser, subscribeToMembers, subscribeToRoom } from "../../../lib/rooms";
+import { Sticker } from "../../tomato";
 import {
   formatElapsed,
   formatTime,
@@ -18,11 +20,6 @@ function phaseLabel(timer) {
   return "Descanso corto";
 }
 
-function memberLastSeen(member) {
-  if (typeof member.lastSeenAt === "number") return member.lastSeenAt;
-  return member.lastSeenAt?.toMillis?.() || member.joinedAt?.toMillis?.() || 0;
-}
-
 export default function ObsOverlay({ code }) {
   const [room, setRoom] = useState(null);
   const [members, setMembers] = useState([]);
@@ -32,6 +29,10 @@ export default function ObsOverlay({ code }) {
   useEffect(() => {
     document.documentElement.classList.add("obs-overlay-page");
     document.body.classList.add("obs-overlay-route");
+    // Deja el tema en la dirección, que es lo que se copia a OBS.
+    const url = new URL(window.location.href);
+    url.searchParams.set("tema", document.documentElement.dataset.paleta);
+    window.history.replaceState(window.history.state, "", url);
     return () => {
       document.documentElement.classList.remove("obs-overlay-page");
       document.body.classList.remove("obs-overlay-route");
@@ -79,12 +80,7 @@ export default function ObsOverlay({ code }) {
 
   const activeMembers = useMemo(
     () =>
-      members
-        .filter((member) => {
-          const lastSeen = memberLastSeen(member);
-          return lastSeen > 0 && now - lastSeen < 25000;
-        })
-        .sort((a, b) => (a.name || "").localeCompare(b.name || "")),
+      activeMembersOf(members, now).sort((a, b) => (a.name || "").localeCompare(b.name || "")),
     [members, now],
   );
 
@@ -141,9 +137,7 @@ export default function ObsOverlay({ code }) {
             const color = member.color || avatarColor(member.name);
             return (
               <div className="obs-member" key={member.uid || member.id}>
-                <span className="obs-avatar" style={{ background: color }}>
-                  {(member.name || "?").charAt(0).toUpperCase()}
-                </span>
+                <Sticker name={member.name} color={color} />
                 <div>
                   <strong>{member.name || "Invitado"}</strong>
                   {tasks.length > 0 ? (
@@ -161,7 +155,7 @@ export default function ObsOverlay({ code }) {
       </section>
 
       <div className="obs-progress" aria-hidden="true">
-        <span style={{ width: `${progress}%` }} />
+        <span style={{ transform: `scaleX(${progress / 100})` }} />
       </div>
     </main>
   );

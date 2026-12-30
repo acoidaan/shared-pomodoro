@@ -17,6 +17,13 @@ El estado del reloj se recuerda en el navegador: tras una recarga sigue en
 marcha y, si cierras la pestaña un rato, al volver lo encuentras en pausa donde
 lo dejaste. La barra espaciadora empieza o pausa la sesión.
 
+**+5 min** alarga el bloque en marcha y el altavoz de la cabecera silencia los
+avisos. Los ritmos 25/5, 50/10 y 90/20 están a un toque, y cualquier duración se
+puede escribir.
+
+Cada persona elige su tema (Caja, Invernadero, Noche o Amarillo) con el botón de
+la paleta. Se guarda en su navegador y no cambia el de los demás.
+
 Un enlace puede traer la tarea y la duración ya puestas:
 `/#tarea=Complejos&min=50&descanso=10`. Si hay un reloj a medias o estás en una
 sala, solo se añade la tarea.
@@ -129,6 +136,14 @@ las mismas reglas de `firestore.rules`. Necesitan Java instalado.
 
 Reinicia `npm run dev` después de crear `.env.local`.
 
+Con los emuladores y la app en marcha, `tests/fallos.mjs` repasa en un navegador
+los fallos corregidos. Playwright no es dependencia del proyecto:
+
+```bash
+npm install --no-save playwright && npx playwright install chromium
+node tests/fallos.mjs http://localhost:3000
+```
+
 ## Salas
 
 - El anfitrión pulsa **Crear sala** (en el inicio o en la página **Salas**, donde
@@ -145,6 +160,8 @@ Reinicia `npm run dev` después de crear `.env.local`.
   entra en una de tus salas, con un botón para unirte. Si la pestaña está en
   segundo plano y diste permiso, llega como notificación del sistema.
 - El creador puede hacer la sala abierta o privada en cualquier momento.
+- También puede cambiarle el nombre, con el lápiz junto al título.
+- Puedes mirar el Huerto o las estadísticas sin salir de la sala.
 - Cualquier participante puede iniciar, pausar y ajustar el temporizador.
 - Todos reciben el mismo estado y la misma hora de finalización.
 - Cada participante conserva su color pastel y solo edita su propia lista.
@@ -179,8 +196,8 @@ Dentro de una sala, el botón **Overlay OBS** abre una vista transparente con:
 - Tareas pendientes de cada persona.
 
 En OBS añade una **Fuente de navegador** con la URL `/overlay/CODIGO`. Un tamaño
-recomendado es `820 × 280`. La overlay solo observa la sala y no aparece como un
-participante adicional.
+recomendado es `820 × 280`. La URL que se abre ya lleva tu tema (`?tema=noche`).
+La overlay solo observa la sala y no aparece como un participante adicional.
 
 ## Despliegue gratuito en Vercel
 

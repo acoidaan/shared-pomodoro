@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Icon from "./icons";
 import {
   createContext,
   useCallback,
@@ -70,12 +71,23 @@ export function ToastProvider({ children }) {
       <div className="toast-stack" role="status" aria-live="polite">
         {toasts.map((toast) => (
           <div key={toast.id} className={`toast toast-${toast.tone}`}>
-            <span className="toast-dot" aria-hidden="true" />
             <div className="toast-text">
               <strong>{toast.title}</strong>
               {toast.body && <span>{toast.body}</span>}
             </div>
-            {toast.action && (
+            {toast.action?.onClick && (
+              <button
+                type="button"
+                className="btn toast-action"
+                onClick={() => {
+                  toast.action.onClick();
+                  dismiss(toast.id);
+                }}
+              >
+                {toast.action.label}
+              </button>
+            )}
+            {toast.action?.href && (
               <Link
                 href={toast.action.href}
                 className="btn toast-action"
@@ -86,11 +98,11 @@ export function ToastProvider({ children }) {
             )}
             <button
               type="button"
-              className="toast-close"
+              className="icon-button"
               aria-label="Cerrar aviso"
               onClick={() => dismiss(toast.id)}
             >
-              ×
+              <Icon name="close" />
             </button>
           </div>
         ))}

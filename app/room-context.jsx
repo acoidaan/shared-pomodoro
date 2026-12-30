@@ -10,9 +10,12 @@ import {
   useState,
 } from "react";
 import {
+  cleanRoomCode,
   forgetActiveRoom,
   rememberActiveRoom,
+  useActiveRoomCode,
 } from "../lib/activeRoom";
+import { usePathname } from "next/navigation";
 import { hasFirebase } from "../lib/firebaseClient";
 import { activeMembersOf, rememberRecentRoom } from "../lib/roomDirectory";
 import {
@@ -25,6 +28,7 @@ import {
   updateRoomSettings,
   updateRoomTimer,
 } from "../lib/rooms";
+import { startTicker } from "../lib/ticker";
 import { useToast } from "./toast-context";
 import { sharedTimerSnapshot, useTimer } from "./timer-context";
 
@@ -53,7 +57,24 @@ export function useRoom() {
   return useContext(RoomContext);
 }
 
-export function RoomProvider({ code, children }) {
+// Vive en el layout: mirar el huerto o las estadísticas no te saca de la sala.
+export function RoomProvider({ children }) {
+  const pathname = usePathname();
+  const rememberedCode = useActiveRoomCode();
+  const [session, setSession] = useState(null);
+  const routeCode = cleanRoomCode(pathname.match(/^\/room\/([^/]+)/)?.[1]);
+  const code = pathname.startsWith("/overlay") ? "" : routeCode || rememberedCode;
+
+  return (
+    <RoomContext.Provider value={session?.code === code ? session : null}>
+      {children}
+      {code && <RoomSession key={code} code={code} onChange={setSession} />}
+    </RoomContext.Provider>
+  );
+}
+
+// No pinta nada: mantiene la conexión con una sala y publica su estado.
+function RoomSession({ code, onChange }) {
   const timer = useTimer();
   const { showToast } = useToast();
   const [user, setUser] = useState(null);
@@ -108,7 +129,9 @@ export function RoomProvider({ code, children }) {
             const updatedByMe = nextRoom.timerUpdatedBy === joined.user.uid;
             if (nextRoom.timer && (!hydratedRef.current || !updatedByMe)) {
               remoteTimerSignatureRef.current = timerSignature(nextRoom.timer);
-              timer.syncSharedState(nextRoom.timer);
+              timer.syncSharedState(nextRoom.timer, {
+                joining: !hydratedRef.current,
+              });
             }
             hydratedRef.current = true;
             setStatus("ready");
@@ -169,7 +192,7 @@ export function RoomProvider({ code, children }) {
 
   useEffect(() => {
     if (!user || status !== "ready") return;
-    const heartbeat = window.setInterval(() => {
+    return startTicker(() => {
       syncRoomMember({
         code,
         user,
@@ -177,7 +200,6 @@ export function RoomProvider({ code, children }) {
         tasks: timer.tasks,
       }).catch(() => {});
     }, 10000);
-    return () => window.clearInterval(heartbeat);
   }, [code, user, status, timer.name, timer.tasks]);
 
   useEffect(() => {
@@ -362,5 +384,9 @@ export function RoomProvider({ code, children }) {
     ],
   );
 
-  return <RoomContext.Provider value={value}>{children}</RoomContext.Provider>;
+  useEffect(() => {
+    onChange(value);
+  }, [onChange, value]);
+
+  return null;
 }

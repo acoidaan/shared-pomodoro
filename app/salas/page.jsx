@@ -5,13 +5,13 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { hasFirebase } from "../../lib/firebaseClient";
 import {
-  forgetRecentRoom,
   subscribeToPublicRooms,
   useImportRecentRooms,
   useRecentRooms,
 } from "../../lib/roomDirectory";
 import { createRoom, joinRoom, normalizeRoomCode } from "../../lib/rooms";
-import { RoomCard, useFirebaseUid } from "../room-card";
+import Gate from "../gate";
+import { RoomCard, useFirebaseUid, useForgetRoom } from "../room-card";
 import { sharedTimerSnapshot, useTimer } from "../timer-context";
 
 function updatedAtMs(room) {
@@ -31,6 +31,7 @@ export default function RoomsPage() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const hasName = Boolean(timer.name.trim());
+  const forgetRoom = useForgetRoom();
   useImportRecentRooms(uid);
 
   useEffect(() => {
@@ -103,86 +104,74 @@ export default function RoomsPage() {
 
   if (!hasFirebase) {
     return (
-      <div className="room-gate card">
-        <span className="room-gate-mark">01</span>
-        <span className="eyebrow">Configuración necesaria</span>
-        <h1>Las salas necesitan Firebase</h1>
-        <p>
-          Añade las credenciales gratuitas de Firebase (mira el README) para
-          crear salas, ver quién está dentro y recibir avisos.
-        </p>
-        <Link href="/" className="btn btn-primary">
-          Volver al temporizador
-        </Link>
-      </div>
+      <Gate title="Las salas necesitan Firebase" href="/" action="Volver al reloj">
+        Añade las credenciales gratuitas de Firebase (están en el README) para
+        crear salas y ver quién está dentro.
+      </Gate>
     );
   }
 
   return (
-    <div className="rooms-page">
-      <section className="dashboard-heading">
+    <div className="page">
+      <header className="page-head">
         <div>
-          <span className="eyebrow">Salas</span>
-          <h1>Concéntrate en compañía</h1>
+          <h1>Salas</h1>
           <p>
-            Vuelve a tus salas sin recordar códigos, mira quién está dentro y
-            únete con un clic. Te avisaremos cuando alguien entre.
+            Cada sala tiene un solo reloj para todos. Las que visitas se quedan
+            aquí, y te avisamos cuando entra alguien.
           </p>
         </div>
-      </section>
+      </header>
 
-      {!hasName && (
-        <div className="local-notice">
-          <span className="local-notice-icon" aria-hidden="true">i</span>
-          <div>
-            <strong>Antes, dinos cómo te llamas</strong>
-            <span>Tu nombre es lo que verán los demás en la sala.</span>
-          </div>
+      {!hasName && timer.nameLoaded && (
+        <p className="panel notice">
+          Antes de entrar en una sala necesitas un nombre.
           <Link href="/" className="btn">Elegir nombre</Link>
-        </div>
+        </p>
       )}
 
-      <section className="card rooms-create">
-        <form className="rooms-create-form" onSubmit={create}>
-          <div className="rooms-create-copy">
-            <span className="eyebrow">Nueva sala</span>
-            <h2>Crea un espacio para estudiar juntos</h2>
+      <div className="rooms-start">
+        <form className="panel" onSubmit={create}>
+          <div className="panel-head">
+            <h2>Sala nueva</h2>
           </div>
-          <input
-            type="text"
-            value={title}
-            maxLength={60}
-            placeholder={`Sala de ${timer.name.trim() || "enfoque"}`}
-            aria-label="Nombre de la sala"
-            onChange={(event) => setTitle(event.target.value)}
-          />
-          <label className="rooms-public-toggle">
+          <label className="field">
+            <span className="field-label">Nombre</span>
+            <input
+              type="text"
+              value={title}
+              maxLength={60}
+              placeholder={`Sala de ${timer.name.trim() || "enfoque"}`}
+              onChange={(event) => setTitle(event.target.value)}
+            />
+          </label>
+          <label className="check">
             <input
               type="checkbox"
               checked={isPublic}
               onChange={(event) => setIsPublic(event.target.checked)}
             />
             <span>
-              <strong>Sala abierta</strong>
-              <small>Aparece en «Salas abiertas» y cualquiera puede unirse.</small>
+              Sala abierta
+              <small>Sale en la lista de abajo y puede entrar cualquiera</small>
             </span>
           </label>
-          <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={Boolean(busy) || !hasName}
-          >
-            {busy === "create" ? "Creando…" : "Crear sala"}
+          <button type="submit" className="btn btn-primary" disabled={Boolean(busy) || !hasName}>
+            {busy === "create" ? "Creando" : "Crear sala"}
           </button>
         </form>
 
-        <form className="rooms-join-form" onSubmit={join}>
-          <span>¿Te han pasado un código?</span>
+        <form className="panel" onSubmit={join}>
+          <div className="panel-head">
+            <h2>Tengo un código</h2>
+          </div>
           <input
+            className="code-input code-input-big"
             value={joinCode}
             maxLength={8}
-            placeholder="Código"
+            placeholder="ABC234"
             aria-label="Código de sala"
+            autoComplete="off"
             onChange={(event) => setJoinCode(normalizeRoomCode(event.target.value))}
           />
           <button
@@ -190,58 +179,46 @@ export default function RoomsPage() {
             className="btn"
             disabled={Boolean(busy) || joinCode.length < 4 || !hasName}
           >
-            {busy === "join" ? "Entrando…" : "Entrar"}
+            {busy === "join" ? "Entrando" : "Entrar"}
           </button>
         </form>
-        {(error || authError) && <p className="save-error">{error || authError}</p>}
-      </section>
+      </div>
+      {(error || authError) && (
+        <p className="error-note" role="alert">{error || authError}</p>
+      )}
 
-      <section className="rooms-section">
-        <div className="stats-section-head">
-          <div>
-            <span className="eyebrow">Tus salas</span>
-            <h2>Donde ya has estado</h2>
-          </div>
+      <section className="block">
+        <div className="panel-head">
+          <h2>Tus salas</h2>
         </div>
         {recentRooms.length === 0 ? (
-          <p className="rooms-empty">
-            Aún no has entrado en ninguna sala desde este navegador. Si tienes
-            el código o el enlace de una, entra una vez y quedará guardada aquí.
-            Las salas donde ya completaste sesiones se añaden solas.
+          <p className="empty">
+            Aún no has entrado en ninguna desde este navegador. Entra una vez con
+            el código o el enlace y se quedará aquí.
           </p>
         ) : (
           uid && (
             <div className="room-card-grid">
               {recentRooms.map((room) => (
-                <RoomCard
-                  key={room.code}
-                  code={room.code}
-                  uid={uid}
-                  onForget={forgetRecentRoom}
-                />
+                <RoomCard key={room.code} code={room.code} uid={uid} onForget={forgetRoom} />
               ))}
             </div>
           )
         )}
       </section>
 
-      <section className="rooms-section">
-        <div className="stats-section-head">
-          <div>
-            <span className="eyebrow">Salas abiertas</span>
-            <h2>Únete a alguien que ya está estudiando</h2>
-          </div>
+      <section className="block">
+        <div className="panel-head">
+          <h2>Salas abiertas</h2>
         </div>
         {publicError ? (
-          <p className="rooms-empty">{publicError}</p>
+          <p className="empty">{publicError}</p>
         ) : openRooms === null ? (
-          <p className="rooms-empty">Buscando salas abiertas…</p>
+          <p className="empty">Buscando salas abiertas</p>
         ) : openRooms.length === 0 ? (
-          <p className="rooms-empty">
-            No hay otras salas abiertas ahora mismo. Crea una marcando «Sala
-            abierta» y otras personas podrán encontrarte. Las salas creadas
-            antes de esta función son privadas: su creador puede abrirlas con
-            «Hacer abierta» desde la propia sala.
+          <p className="empty">
+            No hay otras ahora mismo. Marca «Sala abierta» al crear la tuya y
+            otras personas podrán encontrarla.
           </p>
         ) : (
           <div className="room-card-grid">

@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { hasFirebase } from "../lib/firebaseClient";
+import { useEffect, useRef, useState } from "react";
 import { avatarColor } from "../lib/avatar";
-import FriendsPanel from "./friends-panel";
+import { formatMinutes } from "../lib/format";
 import FocusTasks from "./focus-tasks";
+import FriendsPanel from "./friends-panel";
+import Icon from "./icons";
 import { RecentRoomsStrip } from "./room-card";
 import { RoomLauncher, RoomToolbar } from "./room-controls";
 import { useRoom } from "./room-context";
@@ -15,145 +16,221 @@ import {
   MAX_TIMER_MIN,
   useTimer,
 } from "./timer-context";
+import { useToast } from "./toast-context";
+import { Sticker, Tomato } from "./tomato";
 
 const TIMER_PRESETS = [10, 15, 25, 30, 45, 60, 90];
+const RHYTHMS = [
+  [25, 5],
+  [50, 10],
+  [90, 20],
+];
+// Dónde se pega cada persona sobre el tomate (% del ancho y alto, giro).
+const STICKER_SPOTS = [
+  [56, 56, -8],
+  [27, 62, 10],
+  [74, 45, 12],
+  [44, 80, -14],
+  [70, 74, 6],
+  [27, 41, -12],
+];
 
-function Stepper({
-  label,
-  value,
-  onChange,
-  step = 5,
-  min = 1,
-  max = 180,
-  unit = "min",
-}) {
+function clockAt(ms) {
+  return new Date(ms).toLocaleTimeString("es-ES", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+// Deja escribir con calma: solo aplica valores válidos y se corrige al salir.
+function NumberInput({ value, onChange, min, max, label }) {
+  const [draft, setDraft] = useState(null);
   return (
-    <div className="stepper-card">
-      <span className="stepper-label">{label}</span>
-      <div className="stepper">
+    <input
+      type="number"
+      inputMode="numeric"
+      min={min}
+      max={max}
+      aria-label={label}
+      value={draft ?? value}
+      onFocus={(event) => event.target.select()}
+      onChange={(event) => {
+        const next = event.target.valueAsNumber;
+        setDraft(event.target.value);
+        if (Number.isInteger(next) && next >= min && next <= max) onChange(next);
+      }}
+      onBlur={() => setDraft(null)}
+    />
+  );
+}
+
+function Stepper({ label, value, onChange, step = 5, min = 1, max = 180, unit = "min" }) {
+  return (
+    <div className="stepper">
+      <span className="field-label">{label}</span>
+      <div className="stepper-row">
         <button
           type="button"
           aria-label={`Restar ${step} a ${label}`}
+          disabled={value <= min}
           onClick={() => onChange(Math.max(min, value - step))}
         >
-          −
+          <Icon name="minus" />
         </button>
-        <span className="stepper-value">
-          {value}
-          <small>{unit}</small>
-        </span>
+        <NumberInput label={label} value={value} min={min} max={max} onChange={onChange} />
+        <span className="stepper-unit">{unit}</span>
         <button
           type="button"
           aria-label={`Sumar ${step} a ${label}`}
+          disabled={value >= max}
           onClick={() => onChange(Math.min(max, value + step))}
         >
-          +
+          <Icon name="plus" />
         </button>
       </div>
     </div>
   );
 }
 
-// Los minutos pueden pasar de 59 o bajar de 0: el total se reparte solo en horas.
 function DurationInput({ value, onChange }) {
   const h = Math.floor(value / 60);
   const m = value % 60;
   const set = (nh, nm) =>
     onChange(Math.min(MAX_TIMER_MIN, Math.max(1, nh * 60 + nm)));
   return (
-    <div className="stepper-card duration-card">
-      <span className="stepper-label">Duración personalizada</span>
-      <div className="duration-input">
-        <label className="duration-field">
-          <input
-            type="number"
-            inputMode="numeric"
-            min="0"
-            max={MAX_TIMER_MIN / 60}
-            value={h}
-            aria-label="Horas"
-            onChange={(e) => set(Number(e.target.value) || 0, m)}
-          />
-          <span>h</span>
-        </label>
-        <label className="duration-field">
-          <input
-            type="number"
-            inputMode="numeric"
-            value={String(m).padStart(2, "0")}
-            aria-label="Minutos"
-            onChange={(e) => set(h, Number(e.target.value) || 0)}
-          />
-          <span>min</span>
-        </label>
+    <div className="stepper">
+      <span className="field-label">Otra duración, hasta 24 h</span>
+      <div className="stepper-row">
+        <NumberInput label="Horas" value={h} min={0} max={24} onChange={(next) => set(next, m)} />
+        <span className="stepper-unit">h</span>
+        <NumberInput label="Minutos" value={m} min={0} max={59} onChange={(next) => set(h, next)} />
+        <span className="stepper-unit">min</span>
       </div>
-      <p className="duration-hint">
-        Escribe o usa <kbd>↑</kbd>
-        <kbd>↓</kbd> · hasta 24 h
-      </p>
     </div>
   );
 }
 
-function formatMinutes(min) {
-  if (min < 60) return `${min} min`;
-  return min % 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min / 60} h`;
-}
+function ProfileDialog({ open, name, onSave, onClose }) {
+  const ref = useRef(null);
+  const [draft, setDraft] = useState("");
 
-function PlayIcon() {
+  useEffect(() => {
+    if (open && !ref.current.open) {
+      setDraft(name);
+      ref.current.showModal();
+    } else if (!open && ref.current.open) {
+      ref.current.close();
+    }
+  }, [open, name]);
+
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M8 5.5v13l10-6.5-10-6.5Z" fill="currentColor" />
-    </svg>
+    <dialog
+      ref={ref}
+      className="dialog"
+      aria-labelledby="profile-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (name.trim()) onClose();
+      }}
+    >
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (draft.trim()) onSave(draft.trim());
+        }}
+      >
+        <Sticker
+          key={draft.trim().charAt(0)}
+          className="sticker-big"
+          name={draft}
+          color={avatarColor(draft.trim() || "Usuario")}
+        />
+        <h2 id="profile-title">
+          {name.trim() ? "Cambia tu nombre" : "¿Qué nombre ponemos en tu pegatina?"}
+        </h2>
+        <p>
+          {name.trim()
+            ? "Tus sesiones anteriores seguirán apuntadas con el nombre de antes."
+            : "Es lo que verán los demás en la sala, en el huerto y en las estadísticas."}
+        </p>
+        <input
+          type="text"
+          autoFocus
+          maxLength={30}
+          value={draft}
+          placeholder="Tu nombre"
+          aria-label="Tu nombre"
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        <div className="dialog-actions">
+          <button type="submit" className="btn btn-primary" disabled={!draft.trim()}>
+            {name.trim() ? "Guardar" : "Continuar"}
+          </button>
+          {name.trim() && (
+            <button type="button" className="btn btn-ghost" onClick={onClose}>
+              Cancelar
+            </button>
+          )}
+        </div>
+      </form>
+    </dialog>
   );
 }
 
-function PauseIcon() {
+// Reiniciar o cambiar de modo descarta minutos: se ofrece guardarlos antes.
+function DiscardDialog({ minutes, onSave, onDiscard, onClose }) {
+  const ref = useRef(null);
+  useEffect(() => ref.current.showModal(), []);
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M7 5h4v14H7V5Zm6 0h4v14h-4V5Z" fill="currentColor" />
-    </svg>
+    <dialog ref={ref} className="dialog" aria-labelledby="discard-title" onCancel={onClose}>
+      <h2 id="discard-title">
+        Llevas {minutes} min sin guardar
+      </h2>
+      <p>Guárdalos en tus estadísticas antes de seguir, o descártalos.</p>
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-primary" autoFocus onClick={onSave}>
+          Guardar y seguir
+        </button>
+        <button type="button" className="btn" onClick={onDiscard}>
+          Descartar
+        </button>
+        <button type="button" className="btn btn-ghost" onClick={onClose}>
+          Cancelar
+        </button>
+      </div>
+    </dialog>
   );
 }
 
-function SaveIcon() {
+// La rama: un tomate por bloque del plan, con un hueco entre ciclos.
+function Vine({ blocks, label }) {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 2v5h9V5H7Zm5 8a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"
-        fill="currentColor"
-      />
-    </svg>
-  );
-}
-
-function ResetIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        d="M12 5a7 7 0 1 1-6.32 4H8L4.5 5.5 1 9h2.62A9 9 0 1 0 5 4.86V2.5A11 11 0 1 1 12 23 11 11 0 0 1 2.1 7H0l4.5-4.5L9 7H6.78A7 7 0 0 1 12 5Z"
-        fill="currentColor"
-      />
-    </svg>
+    <div className="vine" role="img" aria-label={label}>
+      <svg className="vine-stem" viewBox="0 0 1000 40" preserveAspectRatio="none">
+        <path pathLength="1" d="M0 14C120 2 210 30 340 18S560 6 690 20S900 28 1000 10" />
+      </svg>
+      <ol>
+        {blocks.map((block, index) => (
+          <li
+            key={block.id ?? index}
+            className={`${block.current ? "current" : ""} ${block.gap ? "gap" : ""}`}
+            style={{ "--i": index % 12 }}
+          >
+            <Tomato ripe={block.ripe} size={block.size} />
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 
 export default function TimerPage() {
+  const timer = useTimer();
   const {
     name,
     nameLoaded,
     setName,
     mode,
-    workMin,
-    setWorkMin,
-    breakMin,
-    setBreakMin,
-    longBreakMin,
-    setLongBreakMin,
-    timerMin,
-    setTimerMin,
-    cycles,
-    setCycles,
     phase,
     running,
     remaining,
@@ -169,33 +246,40 @@ export default function TimerPage() {
     totalPlanPomodoros,
     planRemainingSeconds,
     saveError,
+    harvests,
+    tasks,
     start,
     pause,
     reset,
+    extend,
     saveProgress,
     skipPhase,
     switchMode,
     soundEnabled,
-    setSoundEnabled,
     soundBlocked,
     testSound,
-  } = useTimer();
-  const roomSession = useRoom();
+  } = timer;
+  const room = useRoom();
+  const { showToast } = useToast();
+  // Sin conexión con la sala, en el inicio se puede seguir a solas.
+  const roomSession = room?.status === "error" ? null : room;
+  const [editingName, setEditingName] = useState(false);
+  const [discard, setDiscard] = useState(null);
+  const firstHarvest = useRef(harvests);
+
   const controlsLocked = Boolean(roomSession && !roomSession.canControl);
   const isStopwatch = mode === "stopwatch";
+  const isBreak = mode === "pomodoro" && phase !== "work";
+  const started = isStopwatch ? elapsed > 0 : remaining < total;
+  const progress = isStopwatch
+    ? (elapsed % 3600) / 3600
+    : total > 0
+      ? 1 - remaining / total
+      : 0;
   const clock = isStopwatch ? formatElapsed(displaySeconds) : formatTime(displaySeconds);
 
-  // Reiniciar o cambiar de modo descarta el tiempo trabajado: pedir confirmación.
-  const confirmDiscard = () => {
-    if (!canSaveProgress) return true;
-    const minutes = Math.round(unsavedSeconds / 60);
-    return window.confirm(
-      `Llevas ${minutes} min sin guardar. Si continúas se perderán. ¿Seguir?`,
-    );
-  };
-  const handleReset = () => confirmDiscard() && reset();
-  const handleSwitchMode = (nextMode) =>
-    nextMode !== mode && confirmDiscard() && switchMode(nextMode);
+  const guard = (action) =>
+    canSaveProgress ? setDiscard(() => action) : action();
   // En una sala solo se guardan tus minutos: el reloj sigue para los demás.
   const handleSave = () => saveProgress({ stop: !roomSession });
 
@@ -208,7 +292,7 @@ export default function TimerPage() {
       if (
         target instanceof HTMLElement &&
         (target.isContentEditable ||
-          ["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(target.tagName))
+          target.closest("dialog, input, textarea, select, button, a"))
       ) {
         return;
       }
@@ -221,47 +305,14 @@ export default function TimerPage() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [name, controlsLocked, running, pause, start]);
 
-  const [editingName, setEditingName] = useState(false);
-  const [draftName, setDraftName] = useState("");
-
-  const [estimateNow, setEstimateNow] = useState(null);
+  // En pausa la hora de fin se va moviendo aunque nada más cambie.
+  const [, refresh] = useState(0);
   useEffect(() => {
-    setEstimateNow(Date.now());
     if (running) return;
-    const id = window.setInterval(() => setEstimateNow(Date.now()), 30000);
+    const id = window.setInterval(() => refresh((n) => n + 1), 15000);
     return () => window.clearInterval(id);
   }, [running]);
 
-  const finishAt = estimateNow
-    ? new Date(estimateNow + planRemainingSeconds * 1000).toLocaleTimeString(
-        "es-ES",
-        { hour: "2-digit", minute: "2-digit" },
-      )
-    : "—";
-
-  const currentPom = Math.min(
-    planPos + (phase === "work" ? 1 : 0),
-    totalPlanPomodoros,
-  );
-
-  const saveName = () => {
-    const clean = draftName.trim();
-    if (!clean) return;
-    setName(clean);
-    setEditingName(false);
-  };
-
-  const R = 125;
-  const C = 2 * Math.PI * R;
-  // En cronómetro el anillo da una vuelta completa cada hora.
-  const progress = isStopwatch
-    ? (elapsed % 3600) / 3600
-    : total > 0
-      ? remaining / total
-      : 0;
-  const isBreak = mode === "pomodoro" && phase !== "work";
-  const ringColor = isBreak ? "var(--green)" : "var(--accent)";
-  const showWelcome = nameLoaded && (!name.trim() || editingName);
   const phaseName = isStopwatch
     ? "Cronómetro"
     : mode === "timer"
@@ -271,440 +322,323 @@ export default function TimerPage() {
         : phase === "longBreak"
           ? "Descanso largo"
           : "Descanso corto";
+  const currentPom = Math.min(planPos + (phase === "work" ? 1 : 0), totalPlanPomodoros);
+  const phaseDetail =
+    mode === "pomodoro"
+      ? isBreak
+        ? `Tras el bloque ${currentPom} de ${totalPlanPomodoros}`
+        : `Bloque ${currentPom} de ${totalPlanPomodoros}`
+      : isStopwatch
+        ? "Un tomate por cada hora"
+        : formatMinutes(Math.round(total / 60));
+
+  const blocks =
+    mode === "pomodoro"
+      ? Array.from({ length: totalPlanPomodoros }, (_, index) => {
+          const isNext = index === planPos;
+          return {
+            id: index,
+            ripe: index < planPos ? 1 : isNext && !isBreak ? progress : 0,
+            size: index < planPos || (isNext && !isBreak) ? 1 : isNext ? 0.45 + progress * 0.55 : 0.45,
+            current: isNext && !planDone,
+            gap: index > 0 && index % CYCLES_BEFORE_LONG_BREAK === 0,
+          };
+        })
+      : Array.from(
+          { length: (isStopwatch ? Math.min(11, Math.floor(elapsed / 3600)) : 0) + 1 },
+          () => ({ ripe: 1, size: 1 }),
+        );
+  if (mode !== "pomodoro") blocks[blocks.length - 1].ripe = progress;
+  // En planes largos la rama enseña el ciclo actual y el siguiente; enteros
+  // no caben en un móvil.
+  const firstBlock = Math.max(
+    0,
+    Math.min(
+      planPos - (planPos % CYCLES_BEFORE_LONG_BREAK),
+      blocks.length - 2 * CYCLES_BEFORE_LONG_BREAK,
+    ),
+  );
+  const vineBlocks =
+    mode === "pomodoro"
+      ? blocks.slice(firstBlock, firstBlock + 2 * CYCLES_BEFORE_LONG_BREAK)
+      : blocks;
+
+  const people = roomSession?.members.length
+    ? roomSession.members
+    : name.trim()
+      ? [{ id: "me", name }]
+      : [];
+  const nextTask = tasks.find((task) => !task.done);
+  // La hora solo se calcula ya en el navegador, para no chocar con el servidor.
+  const now = nameLoaded ? Date.now() : null;
+  const ends = now && clockAt(now + remaining * 1000);
+  const planEnds = now && clockAt(now + planRemainingSeconds * 1000);
 
   return (
     <div className="timer-page">
-      {showWelcome && (
-        <div className="overlay">
-          <div className="welcome-card">
-            <span className="welcome-brand brand-mark" aria-hidden="true">
-              <span className="brand-leaf" />
-            </span>
-            <div className="welcome-heading">
-              <span className="eyebrow">Tu espacio de enfoque</span>
-              <h2>{name.trim() ? "Actualiza tu perfil" : "Empecemos por tu nombre"}</h2>
-              <p>
-                {name.trim()
-                  ? "Este será el nombre que verán los demás en tus próximas sesiones."
-                  : "Lo usaremos para guardar tu progreso y reconocerte cuando trabajes con otras personas."}
-              </p>
-            </div>
-            <label className="input-label" htmlFor="profile-name">
-              Nombre visible
-            </label>
-            <input
-              id="profile-name"
-              autoFocus
-              type="text"
-              placeholder="¿Cómo te llamas?"
-              maxLength={30}
-              value={draftName}
-              onChange={(e) => setDraftName(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && saveName()}
-            />
-            <div className="welcome-actions">
-              <button
-                className="btn btn-primary"
-                disabled={!draftName.trim()}
-                onClick={saveName}
-              >
-                {name.trim() ? "Guardar cambios" : "Continuar"}
-              </button>
-              {name.trim() && (
-                <button className="btn btn-ghost" onClick={() => setEditingName(false)}>
-                  Cancelar
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
+      <ProfileDialog
+        open={nameLoaded && (!name.trim() || editingName)}
+        name={name}
+        onSave={(next) => {
+          setName(next);
+          setEditingName(false);
+        }}
+        onClose={() => setEditingName(false)}
+      />
+      {discard && (
+        <DiscardDialog
+          minutes={Math.round(unsavedSeconds / 60)}
+          onClose={() => setDiscard(null)}
+          onDiscard={() => {
+            discard();
+            setDiscard(null);
+          }}
+          onSave={() => {
+            const minutes = Math.round(unsavedSeconds / 60);
+            saveProgress({ stop: false });
+            discard();
+            showToast({ title: `${formatMinutes(minutes)} en tus estadísticas`, notifySystem: false });
+            setDiscard(null);
+          }}
+        />
       )}
 
-      <section className="dashboard-heading">
-        <div>
-          <span className="eyebrow">
-            {roomSession ? "Sesión compartida" : "Panel de concentración"}
-          </span>
-          <h1>
-            {roomSession
-              ? `Enfócate junto a ${Math.max(0, roomSession.members.length - 1)} ${roomSession.members.length === 2 ? "persona" : "personas"}`
-              : "Tu próxima sesión empieza aquí"}
-          </h1>
-          <p>
-            {roomSession
-              ? "Cualquier participante puede iniciar, pausar o ajustar el reloj compartido."
-              : "Define tu ritmo, elimina distracciones y avanza en lo que importa."}
-          </p>
-        </div>
+      <section
+        className={`stage ${isBreak ? "is-break" : ""} ${running ? "is-running" : ""}`}
+        aria-label="Reloj"
+      >
+        <Vine
+          blocks={vineBlocks}
+          label={
+            mode === "pomodoro"
+              ? `${planPos} de ${totalPlanPomodoros} bloques completados`
+              : `${phaseName}, ${Math.round(progress * 100)} %`
+          }
+        />
 
-        {name.trim() && (
-          <button
-            className="profile-chip"
-            title="Editar perfil"
-            onClick={() => {
-              setDraftName(name);
-              setEditingName(true);
-            }}
-          >
-            <span className="avatar" style={{ background: avatarColor(name) }}>
-              {name.trim().charAt(0).toUpperCase()}
-            </span>
-            <span className="profile-text">
-              <small>Trabajando como</small>
-              <strong>{name}</strong>
-            </span>
-            <span className="edit-icon">Editar</span>
-          </button>
-        )}
-      </section>
-
-      {!hasFirebase && !roomSession && (
-        <div className="local-notice">
-          <span className="local-notice-icon" aria-hidden="true">i</span>
-          <div>
-            <strong>Estás en modo local</strong>
-            <span>Tu progreso se guarda únicamente en este dispositivo.</span>
+        <div className="stage-body">
+          <div className="stage-fruit">
+            <Tomato
+              key={isBreak ? "fruit" : "ripen"}
+              className="stage-tomato"
+              ripe={isBreak ? 0 : planDone ? 1 : progress && 0.1 + progress * 0.9}
+              size={isBreak ? 0.35 + progress * 0.65 : 1}
+            >
+              {people.slice(0, STICKER_SPOTS.length).map((person, index) => {
+                const [left, top, turn] = STICKER_SPOTS[index];
+                return (
+                  <Sticker
+                    key={person.uid || person.id}
+                    className="stuck"
+                    name={person.name}
+                    title={person.name}
+                    color={person.color || avatarColor(person.name)}
+                    style={{ left: `${left}%`, top: `${top}%`, "--turn": `${turn}deg` }}
+                  />
+                );
+              })}
+            </Tomato>
+            {harvests !== firstHarvest.current && (
+              <Tomato key={harvests} className="stage-tomato harvest" />
+            )}
           </div>
-          <span className="local-notice-tag">Privado</span>
-        </div>
-      )}
 
-      <div className="quick-stats" aria-label="Resumen de la sesión">
-        <div className="quick-stat">
-          <div>
-            <strong>{completedPomodoros}</strong>
-            <span>Completados hoy</span>
-          </div>
-        </div>
-        <div className="quick-stat">
-          <div>
-            <strong>
-              {mode === "pomodoro"
-                ? `${workMin} min`
-                : isStopwatch
-                  ? `${Math.floor(elapsed / 60)} min`
-                  : formatMinutes(timerMin)}
-            </strong>
-            <span>{isStopwatch ? "Tiempo acumulado" : "Duración actual"}</span>
-          </div>
-        </div>
-        <div className="quick-stat">
-          <div>
-            <strong>{mode === "pomodoro" ? totalPlanPomodoros : "Libre"}</strong>
-            <span>{mode === "pomodoro" ? "Pomodoros en el plan" : "Sin ciclos"}</span>
-          </div>
-        </div>
-      </div>
-
-      {roomSession ? <RoomToolbar /> : <RoomLauncher />}
-      {!roomSession && <RecentRoomsStrip />}
-
-      <div className="focus-layout">
-        <section className={`card timer-card ${running ? "is-running" : ""}`}>
-          <div className="timer-card-head">
-            <div className="mode-switch" aria-label="Tipo de temporizador">
-              <button
-                className={mode === "pomodoro" ? "active" : ""}
-                disabled={controlsLocked}
-                onClick={() => handleSwitchMode("pomodoro")}
-              >
-                Pomodoro
-              </button>
-              <button
-                className={mode === "timer" ? "active" : ""}
-                disabled={controlsLocked}
-                onClick={() => handleSwitchMode("timer")}
-              >
-                Temporizador
-              </button>
-              <button
-                className={isStopwatch ? "active" : ""}
-                disabled={controlsLocked}
-                onClick={() => handleSwitchMode("stopwatch")}
-              >
-                Cronómetro
-              </button>
-            </div>
-            <span className={`phase-label ${isBreak ? "phase-break" : "phase-work"}`}>
-              <span className="phase-dot" />
+          <div className="stage-clock">
+            <h1>
               {phaseName}
-            </span>
-          </div>
-
-          <div className="ring-wrap">
-            <div className="ring-glow" />
-            <svg
-              viewBox="0 0 280 280"
+              <span>{phaseDetail}</span>
+            </h1>
+            <p
+              className={`digits ${clock.length > 5 ? "long" : ""}`}
+              role="timer"
               aria-label={isStopwatch ? `${clock} transcurridos` : `${clock} restantes`}
             >
-              <circle
-                className="ring-bg"
-                cx="140"
-                cy="140"
-                r={R}
-                fill="none"
-                strokeWidth="9"
-              />
-              <circle
-                className="ring-fg"
-                cx="140"
-                cy="140"
-                r={R}
-                fill="none"
-                strokeWidth="9"
-                stroke={ringColor}
-                strokeDasharray={C}
-                strokeDashoffset={C * (1 - progress)}
-              />
-            </svg>
-            <div className="ring-time">
-              <span className="ring-caption">{running ? "En curso" : "Preparado"}</span>
-              <span className="digits">{clock}</span>
-              <span className="sub">
-                {mode === "pomodoro"
-                  ? `Bloque ${currentPom} de ${totalPlanPomodoros}`
+              {clock}
+            </p>
+            <p className="stage-note" aria-live="polite">
+              {saveNotice ||
+                (planDone
+                  ? "Plan completado, la rama entera está madura"
                   : isStopwatch
-                    ? "Sin límite de tiempo"
-                    : "Sesión individual"}
-              </span>
-            </div>
-          </div>
+                    ? "Sin límite, guarda cuando acabes"
+                    : ends &&
+                      `${running ? "Acaba" : "Si le das ahora, acaba"} a las ${ends}${
+                        mode === "pomodoro" ? ` y el plan a las ${planEnds}` : ""
+                      }`)}
+            </p>
+            {nextTask && !isBreak && (
+              <p className="stage-task">
+                <span>Ahora</span> {nextTask.text}
+              </p>
+            )}
 
-          <div className="controls">
-            {!running ? (
+            <div className="controls">
               <button
-                className="btn btn-primary btn-start"
-                onClick={start}
+                type="button"
+                className="btn btn-stage"
+                onClick={running ? pause : start}
                 title="Atajo: barra espaciadora"
                 disabled={!name.trim() || controlsLocked}
               >
-                <PlayIcon />
-                {(isStopwatch ? elapsed > 0 : remaining < total)
-                  ? "Continuar sesión"
-                  : "Empezar sesión"}
+                <Icon name={running ? "pause" : "play"} />
+                {running ? "Pausar" : started ? "Continuar" : "Empezar"}
               </button>
-            ) : (
-              <button
-                className="btn btn-primary btn-start"
-                onClick={pause}
-                title="Atajo: barra espaciadora"
-                disabled={controlsLocked}
-              >
-                <PauseIcon />
-                Pausar sesión
-              </button>
-            )}
-            {canSaveProgress && (
-              <button
-                className="btn btn-icon"
-                onClick={handleSave}
-                title={
-                  roomSession
-                    ? "Guarda tus minutos sin parar el reloj de la sala"
-                    : "Para el reloj y guarda el tiempo trabajado"
-                }
-              >
-                <SaveIcon />
-                <span>{roomSession ? "Guardar mi tiempo" : "Terminar y guardar"}</span>
-              </button>
-            )}
-            <button
-              className="btn btn-icon"
-              onClick={handleReset}
-              title="Reiniciar sesión"
-              disabled={controlsLocked}
-            >
-              <ResetIcon />
-              <span>Reiniciar</span>
-            </button>
-            {mode === "pomodoro" && isBreak && (
-              <button
-                className="btn btn-ghost"
-                onClick={skipPhase}
-                disabled={controlsLocked}
-              >
-                Saltar descanso
-              </button>
-            )}
-          </div>
-
-          <div className="timer-footer">
-            {saveNotice ? (
-              <p className="plan-done">{saveNotice}</p>
-            ) : planDone ? (
-              <p className="plan-done">Plan completado. Buen trabajo.</p>
-            ) : isStopwatch ? (
-              <p className="finish-info">
-                Sin cuenta atrás: guarda cuando termines.
-              </p>
-            ) : (
-              <p className="finish-info">
-                {running ? "Terminarás" : "Si empiezas ahora, terminarás"} a las{" "}
-                <strong>{finishAt}</strong>
-              </p>
-            )}
-            {soundBlocked && (
-              <button type="button" className="sound-blocked" onClick={testSound}>
-                El navegador ha silenciado la alarma. Toca aquí para activarla
-              </button>
-            )}
-            {saveError && <p className="save-error">{saveError}</p>}
-          </div>
-        </section>
-
-        <aside className="card session-panel">
-          <div className="panel-heading">
-            <div>
-              <span className="eyebrow">Configuración</span>
-              <h2>{running ? "Sesión en marcha" : "Diseña tu sesión"}</h2>
+              {started && !isStopwatch && (
+                <button
+                  type="button"
+                  className="btn btn-stage-quiet"
+                  disabled={controlsLocked}
+                  onClick={() => extend(5)}
+                >
+                  <Icon name="plus" />5 min
+                </button>
+              )}
+              {isBreak && (
+                <button
+                  type="button"
+                  className="btn btn-stage-quiet"
+                  onClick={skipPhase}
+                  disabled={controlsLocked}
+                >
+                  <Icon name="skip" />
+                  Saltar descanso
+                </button>
+              )}
+              {canSaveProgress && (
+                <button
+                  type="button"
+                  className="btn btn-stage-quiet"
+                  onClick={handleSave}
+                  title={
+                    roomSession
+                      ? "Guarda tus minutos sin parar el reloj de la sala"
+                      : "Para el reloj y guarda el tiempo trabajado"
+                  }
+                >
+                  <Icon name="save" />
+                  {roomSession ? "Guardar mi tiempo" : "Terminar y guardar"}
+                </button>
+              )}
+              {(started || planPos > 0) && (
+                <button
+                  type="button"
+                  className="btn btn-stage-quiet"
+                  onClick={() => guard(reset)}
+                  title={roomSession ? "Reinicia el reloj para toda la sala" : undefined}
+                  disabled={controlsLocked}
+                >
+                  <Icon name="reset" />
+                  Reiniciar
+                </button>
+              )}
             </div>
-            <span className={`session-state ${running ? "live" : ""}`}>
-              <span /> {running ? "Activa" : "En espera"}
-            </span>
+            {soundBlocked && (
+              <button type="button" className="link-button sound-blocked" onClick={testSound}>
+                El navegador ha silenciado la campana, toca para activarla
+              </button>
+            )}
+            {saveError && <p className="error-note">{saveError}</p>}
+          </div>
+        </div>
+
+        <div className="stage-settings">
+          <div className="mode-switch" role="group" aria-label="Tipo de reloj">
+            {[
+              ["pomodoro", "Pomodoro"],
+              ["timer", "Temporizador"],
+              ["stopwatch", "Cronómetro"],
+            ].map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={mode === key}
+                disabled={controlsLocked}
+                onClick={() => key !== mode && guard(() => switchMode(key))}
+              >
+                {label}
+              </button>
+            ))}
           </div>
 
-          {!running && !controlsLocked && mode === "timer" && (
-            <div className="setting-group">
-              <span className="setting-title">Duraciones rápidas</span>
-              <div className="preset-chips">
-                {TIMER_PRESETS.map((p) => (
+          {!running && !controlsLocked && mode === "pomodoro" && (
+            <div className="settings">
+              <div className="chips" role="group" aria-label="Ritmos">
+                {RHYTHMS.map(([work, rest]) => (
                   <button
-                    key={p}
+                    key={work}
                     type="button"
-                    className={`chip ${timerMin === p ? "active" : ""}`}
-                    onClick={() => setTimerMin(p)}
+                    className="chip"
+                    aria-pressed={timer.workMin === work && timer.breakMin === rest}
+                    onClick={() => {
+                      timer.setWorkMin(work);
+                      timer.setBreakMin(rest);
+                    }}
                   >
-                    {p} min
+                    {work}/{rest}
                   </button>
                 ))}
               </div>
+              <Stepper label="Concentración" value={timer.workMin} onChange={timer.setWorkMin} />
+              <Stepper label="Descanso corto" value={timer.breakMin} onChange={timer.setBreakMin} step={1} />
+              <Stepper label="Descanso largo" value={timer.longBreakMin} onChange={timer.setLongBreakMin} />
+              <Stepper
+                label="Ciclos"
+                value={timer.cycles}
+                onChange={timer.setCycles}
+                step={1}
+                max={8}
+                unit={`× ${CYCLES_BEFORE_LONG_BREAK}`}
+              />
             </div>
           )}
-
-          {!running && !controlsLocked && (
-            <div className={`settings ${mode === "timer" ? "single" : ""}`}>
-              {mode === "pomodoro" ? (
-                <>
-                  <Stepper
-                    label="Concentración"
-                    value={workMin}
-                    onChange={setWorkMin}
-                    step={5}
-                    min={5}
-                  />
-                  <Stepper
-                    label="Descanso corto"
-                    value={breakMin}
-                    onChange={setBreakMin}
-                    step={1}
-                  />
-                  <Stepper
-                    label="Descanso largo"
-                    value={longBreakMin}
-                    onChange={setLongBreakMin}
-                    step={5}
-                    min={5}
-                  />
-                  <Stepper
-                    label="Ciclos"
-                    value={cycles}
-                    onChange={setCycles}
-                    step={1}
-                    min={1}
-                    max={8}
-                    unit={cycles === 1 ? "ciclo" : "ciclos"}
-                  />
-                </>
-              ) : mode === "timer" ? (
-                <DurationInput value={timerMin} onChange={setTimerMin} />
-              ) : (
-                <div className="stepper-card">
-                  <span className="stepper-label">Cronómetro libre</span>
-                  <p className="setting-hint">
-                    Cuenta hacia arriba sin límite. Cuando acabes, pulsa
-                    «Terminar y guardar» y se registrarán los minutos que hayas
-                    trabajado.
-                  </p>
-                </div>
-              )}
-            </div>
-          )}
-
-          {(running || controlsLocked) && (
-            <div className="live-session-summary">
-              <div>
-                <span>Fase actual</span>
-                <strong>{phaseName}</strong>
-              </div>
-              <div>
-                <span>{isStopwatch ? "Tiempo acumulado" : "Tiempo restante"}</span>
-                <strong>{clock}</strong>
-              </div>
-              <div>
-                <span>Final estimado</span>
-                <strong>{isStopwatch ? "Libre" : finishAt}</strong>
-              </div>
-            </div>
-          )}
-
-          {mode === "pomodoro" && (
-            <div className="plan-overview">
-              <div className="plan-overview-head">
-                <div>
-                  <span className="setting-title">Progreso del plan</span>
-                  <strong>{planPos} de {totalPlanPomodoros}</strong>
-                </div>
-                <span>{Math.round((planPos / totalPlanPomodoros) * 100)}%</span>
-              </div>
-              <div className="plan-dots" aria-label={`${planPos} de ${totalPlanPomodoros} completados`}>
-                {Array.from({ length: totalPlanPomodoros }, (_, index) => (
-                  <span
-                    key={index}
-                    className={`${index < planPos ? "done" : ""} ${index === planPos && phase === "work" && !planDone ? "current" : ""}`}
-                  />
+          {!running && !controlsLocked && mode === "timer" && (
+            <div className="settings">
+              <div className="chips" role="group" aria-label="Duraciones rápidas">
+                {TIMER_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    className="chip"
+                    aria-pressed={timer.timerMin === preset}
+                    onClick={() => timer.setTimerMin(preset)}
+                  >
+                    {formatMinutes(preset)}
+                  </button>
                 ))}
               </div>
-              <p>
-                Cada ciclo combina {CYCLES_BEFORE_LONG_BREAK} bloques de enfoque,
-                descansos cortos y un descanso largo final.
-              </p>
+              <DurationInput value={timer.timerMin} onChange={timer.setTimerMin} />
             </div>
           )}
+          {name.trim() && (
+            <p className="stage-day">
+              {completedPomodoros === 0
+                ? "Hoy aún no has completado ninguno"
+                : `Hoy llevas ${completedPomodoros} ${completedPomodoros === 1 ? "pomodoro" : "pomodoros"}`}
+              {soundEnabled && (
+                <button type="button" className="link-button" onClick={testSound}>
+                  Probar la campana
+                </button>
+              )}
+              <button type="button" className="link-button" onClick={() => setEditingName(true)}>
+                Eres {name}, cambiar
+              </button>
+            </p>
+          )}
+        </div>
+      </section>
 
-          <div className="sound-setting">
-            <label className="sound-toggle">
-              <input
-                type="checkbox"
-                checked={soundEnabled}
-                onChange={(event) => setSoundEnabled(event.target.checked)}
-              />
-              <span>
-                <strong>Alarma al terminar cada fase</strong>
-                <small>Suena aunque la pestaña esté en segundo plano</small>
-              </span>
-            </label>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={testSound}
-              disabled={!soundEnabled}
-            >
-              Probar
-            </button>
-          </div>
-
-          <FocusTasks />
-
-          <div className="focus-tip">
-            <div>
-              <strong>Consejo de enfoque</strong>
-              <p>Silencia las notificaciones y define una sola tarea antes de empezar.</p>
-            </div>
-          </div>
-        </aside>
+      <div className="below">
+        <FocusTasks />
+        {roomSession ? (
+          <section className="panel room-panel">
+            <RoomToolbar />
+            <FriendsPanel />
+          </section>
+        ) : (
+          <RoomLauncher />
+        )}
       </div>
-
-      <FriendsPanel />
+      {!roomSession && <RecentRoomsStrip />}
     </div>
   );
 }

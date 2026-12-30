@@ -4,6 +4,62 @@ Cambios notables del proyecto, del más reciente al más antiguo. Cada entrada
 explica qué cambia para quien usa la app y, si hace falta, cómo funciona por
 dentro.
 
+## 2026-12-30 — El reloj es un tomate
+
+Nueva estética en toda la app y repaso de lo que fallaba. No cambian ni los
+datos guardados en el navegador ni los de Firebase, y no hace falta volver a
+publicar las reglas.
+
+### Añadido
+
+- **El bloque actual es un tomate que madura** de abajo arriba. En los descansos
+  crece uno verde. Cada persona de la sala lleva su pegatina de fruta pegada en
+  él, y los bloques del plan cuelgan de una rama.
+- **Animaciones**: al cargar, al terminar un bloque, al entrar alguien y al bajar
+  por el Huerto, donde «Cómo ha crecido la mata» se dibuja con el scroll. Si el
+  sistema pide menos movimiento, se quitan.
+- **Cuatro temas**: Caja, Invernadero, Noche y Amarillo. Cada persona elige el
+  suyo desde la cabecera y se recuerda en su navegador. La overlay de OBS lleva
+  el tema en la dirección (`?tema=noche`).
+- **+5 min** para alargar el bloque sin perder el punto.
+- **Silenciar** la campana desde la cabecera, con el mismo ajuste que ya había.
+  «Probar la campana» está debajo del reloj.
+- **Ritmos** 25/5, 50/10 y 90/20 con un toque, y las duraciones se pueden
+  escribir.
+- **Hora de fin** del bloque y del plan, y la tarea actual junto al reloj.
+- **Tareas**: se editan, y borrar se puede deshacer.
+- **Salas**: el anfitrión puede cambiar el nombre. Quitar una sala de «Tus salas»
+  se puede deshacer.
+- **Estadísticas**: dentro de una sala, pestañas «Esta sala» y «Todo el grupo».
+- Al reiniciar o cambiar de modo con minutos sin guardar, pregunta si guardarlos.
+
+### Corregido
+
+- La hora de fin se adelantaba sola con el reloj en marcha.
+- Cambiar una duración en pausa borraba lo trabajado.
+- En Android, la notificación daba un error y el descanso no empezaba.
+- En una sala, quien iba un segundo por detrás perdía su sesión.
+- Terminar un bloque mirando otra página no contaba para la sala, y cambiar de
+  página te sacaba de ella y avisaba a los demás.
+- Una sala con el reloj caducado se quedaba en 00:00.
+- Llegar tarde a un bloque te apuntaba los minutos enteros.
+- La tarea número 13 desaparecía sin avisar. Ahora el campo dice que hay 12.
+- Un temporizador de más de 10 horas solo guardaba 10.
+- Con la pestaña en segundo plano, el reloj iba a saltos y salías como
+  desconectado.
+- El recuento de hoy no volvía a cero a medianoche.
+- Los fallos al copiar la invitación o cerrar la sala no se veían.
+
+### Cómo funciona
+
+- `lib/ticker.js` marca el paso desde un Web Worker, que el navegador no frena en
+  segundo plano.
+- `RoomProvider` vive en `app/layout.jsx`: la sala sigue abierta al cambiar de
+  página.
+- `app/globals.css` es una sola hoja, con los colores de cada tema al principio.
+  La lista de temas está en `lib/themes.js`.
+- `tests/fallos.mjs` comprueba los diez fallos principales contra los emuladores.
+
 ## 2026-12-27 — La alarma vuelve a sonar
 
 ### Arreglado
